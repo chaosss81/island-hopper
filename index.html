@@ -2057,6 +2057,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     winU.uWinDay.value.set(T.winDay); winU.uWinNight.value.set(T.winNight); winU.uLit.value = T.winLit;
     sunOffset.set(...T.offset); sunDir.copy(sunOffset).normalize();
     waterMat.uniforms.sunDirU.value.copy(sunDir); skyMat.uniforms.sunD.value.copy(sunDir);
+    winU.uSkyTop.value.set(T.top); winU.uSkyHor.value.set(T.hor); winU.uSunD.value.copy(sunDir); winU.uSunC.value.set(T.sun).multiplyScalar(T.sunI);
     document.querySelectorAll('.opt[data-time]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.time === id)));
     if (save) try { localStorage.setItem('islandHopperTime', id); } catch (_) {}
   }
@@ -2219,10 +2220,13 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     uWinDay: { value: new THREE.Color(0x3f5468) },
     uWinNight: { value: new THREE.Color(0x000000) },
     uLit: { value: 0 },
+    uCam: { value: new THREE.Vector3() },             // 카메라 위치 (Lambert엔 cameraPosition이 안 들어와 직접 넘김)
+    uSkyTop: { value: new THREE.Color() }, uSkyHor: { value: new THREE.Color() },
+    uSunD: { value: new THREE.Vector3(0, 1, 0) }, uSunC: { value: new THREE.Color() },
   };
   const winShader = shader => {
       Object.assign(shader.uniforms, winU);
-      shader.vertexShader = 'varying vec3 vWPos;\nvarying vec3 vWNormal;\nvarying float vWDist;\nvarying vec3 vWCyl;\n' + shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      shader.vertexShader = 'varying vec3 vWPos;\nvarying vec3 vWNormal;\nvarying float vWDist;\nvarying vec3 vWCyl;\n#ifdef WIN_INFO\nattribute vec4 aWin;\nvarying vec4 vInfo;\nvarying float vRel;\n#endif\n' + shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
         vec4 cwp = vec4(transformed, 1.0);
         vec3 cwn = objectNormal;
         #ifdef USE_INSTANCING
@@ -2234,8 +2238,12 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         #if defined(WIN_CYL) && defined(USE_INSTANCING)
           vWCyl = vec3((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz, length(instanceMatrix[0].xyz));   // 원통 중심 · 반지름
         #endif
-        vWNormal = normalize(mat3(modelMatrix) * cwn);`);
-      shader.fragmentShader = 'uniform vec3 uWinDay;\nuniform vec3 uWinNight;\nuniform float uLit;\nvarying vec3 vWPos;\nvarying vec3 vWNormal;\nvarying float vWDist;\nvarying vec3 vWCyl;\n' +
+        vWNormal = normalize(mat3(modelMatrix) * cwn);
+        #if defined(WIN_INFO) && defined(USE_INSTANCING)
+          vInfo = aWin;                                  // 외벽 종류 · 유리 · 건물 여부 · 땅에 붙음
+          vRel = cwp.y - instanceMatrix[3].y;            // 이 상자 바닥에서 잰 높이
+        #endif`);
+      shader.fragmentShader = 'uniform vec3 uWinDay;\nuniform vec3 uWinNight;\nuniform float uLit;\n#ifdef WIN_INFO\nuniform vec3 uCam, uSkyTop, uSkyHor, uSunD, uSunC;\nvarying vec4 vInfo;\nvarying float vRel;\n#endif\nvarying vec3 vWPos;\nvarying vec3 vWNormal;\nvarying float vWDist;\nvarying vec3 vWCyl;\n' +
         shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float wall = step(abs(vWNormal.y), 0.5);
         float above = step(3.0, vWPos.y);
@@ -2244,6 +2252,54 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         #else
         float hc = dot(vWPos.xz, vec2(abs(vWNormal.z), abs(vWNormal.x)));
         #endif
+        #ifdef WIN_INFO
+        // 강변 도시: 외벽 4종 + 유리 커튼월 · 1층 상가 · 옥상 · 바닥 그늘
+        float ftype = vInfo.x, isGlass = vInfo.y, bld = vInfo.z, gnd = vInfo.w;
+        float shop = gnd * bld * wall * (1.0 - step(5.0, vRel));
+        vec2 cell; vec2 fc; float win;
+        if (isGlass > 0.5) { cell = vec2(hc / 3.0, vWPos.y / 3.6); fc = fract(cell); win = step(0.04, fc.x) * step(0.07, fc.y); }
+        else if (ftype < 0.5) { cell = vec2(hc / 4.0, vWPos.y / 3.6); fc = fract(cell); win = step(0.2, fc.x) * step(fc.x, 0.8) * step(0.28, fc.y) * step(fc.y, 0.82); }
+        else if (ftype < 1.5) { cell = vec2(hc / 1.6, vWPos.y / 3.6); fc = fract(cell); win = step(0.1, fc.x) * step(0.4, fc.y) * step(fc.y, 0.88); }    // 가로 띠창
+        else if (ftype < 2.5) { cell = vec2(hc / 2.4, vWPos.y / 3.6); fc = fract(cell); win = step(0.36, fc.x) * step(fc.x, 0.9) * step(0.05, fc.y); }   // 세로 핀
+        else { cell = vec2(hc / 3.2, vWPos.y / 2.9); fc = fract(cell); win = step(0.3, fc.x) * step(fc.x, 0.72) * step(0.32, fc.y) * step(fc.y, 0.78); } // 작은 창 (주거)
+        float face = wall * above * bld * (1.0 - shop);
+        win *= face;
+        vec2 lc = isGlass > 0.5 ? floor(vec2(hc / 4.5, vWPos.y / 3.6)) : floor(cell);
+        float rnd = fract(sin(dot(lc + floor(vWPos.xz / 50.0) * 13.0, vec2(12.9898, 78.233))) * 43758.5453);
+        float near = isGlass > 0.5 ? 1.0 - smoothstep(120.0, 380.0, vWDist) : 1.0 - smoothstep(250.0, 650.0, vWDist);
+        float dens = isGlass > 0.5 ? 0.82 : ftype < 0.5 ? 0.32 : ftype < 1.5 ? 0.48 : ftype < 2.5 ? 0.45 : 0.2;
+        float wmix = mix(dens * face, win, near);
+        float nearL = 1.0 - smoothstep(250.0, 650.0, vWDist);   // 밤 불빛 무늬는 유리도 일반 빌딩과 같은 거리까지
+        float winL = isGlass > 0.5 ? face * step(0.12, fract(hc / 4.5)) * step(0.18, fract(vWPos.y / 3.6)) : win;
+        float lit = mix(uLit * face * 0.42, winL * step(1.0 - uLit, rnd), nearL);
+        vec3 base = diffuseColor.rgb;
+        vec3 wcol = uWinDay;
+        vec3 N = normalize(vWNormal), V = normalize(uCam - vWPos), R = reflect(-V, N);
+        float fr = pow(1.0 - max(dot(V, N), 0.0), 3.0);
+        if (isGlass > 0.5) wcol = base * 0.5 + uWinDay * 0.12;      // 유리 자체는 어둡고 색이 진함
+        diffuseColor.rgb = mix(base * mix(0.8, 1.0, wall), wcol, wmix * (isGlass > 0.5 ? 1.0 : 0.85));
+        // 유리: 비친 풍경(위는 하늘, 지평선 아래는 어두운 도시) · 비스듬할수록 강하게 · 판마다 살짝 다른 각도 · 해 쪽 반짝임
+        float pv = fract(sin(dot(floor(cell), vec2(27.1, 61.7))) * 43758.5);
+        vec3 skyR = mix(uSkyHor, uSkyTop, clamp(R.y * 1.6, 0.0, 1.0));
+        skyR = mix(uSkyHor * vec3(0.32, 0.34, 0.38), skyR, smoothstep(-0.12, 0.04, R.y + (pv - 0.5) * 0.06 * near));
+        skyR *= mix(vec3(1.0), base * 1.5, 0.35) * mix(1.0, 0.82 + 0.36 * pv, near);
+        float gl = isGlass * mix(0.82, win, near) * face;
+        totalEmissiveRadiance += skyR * gl * (0.2 + 0.55 * fr + 0.12 * smoothstep(20.0, 300.0, vWPos.y)) + uSunC * gl * pow(max(dot(R, uSunD), 0.0), 60.0) * 1.4;
+        // 옥상: 창문 대신 회색 방수 바닥 (잔무늬)
+        float roof = (1.0 - wall) * bld * step(0.5, vWNormal.y);
+        float rn = fract(sin(dot(floor(vWPos.xz / 2.5), vec2(41.3, 289.1))) * 15731.7);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.44, 0.44, 0.42) * (0.9 + 0.18 * rn) + base * 0.12, roof * 0.8);
+        // 1층 상가: 진한 유리 + 차양 띠, 9 m마다 기둥 · 가게마다 색, 밤엔 불이 켜짐
+        float seg = floor(hc / 9.0), rs = fract(sin(seg * 91.7 + floor(vWPos.y / 50.0) + dot(floor(vWPos.xz / 40.0), vec2(7.1, 3.3))) * 43758.5);
+        vec3 scol = 0.55 + 0.45 * cos(6.283 * (rs + vec3(0.0, 0.33, 0.67)));
+        float pillar = step(fract(hc / 9.0), 0.07), canopy = step(4.1, vRel);
+        vec3 shopC = mix(mix(vec3(0.12, 0.14, 0.17), scol * 0.75, canopy), base * 0.9, pillar);
+        diffuseColor.rgb = mix(diffuseColor.rgb, shopC, shop);
+        totalEmissiveRadiance += shop * (1.0 - pillar) * uLit * mix(vec3(1.0, 0.86, 0.62) * step(0.2, rs) * 1.1, scol * 1.6, canopy);
+        totalEmissiveRadiance += uWinNight * lit;
+        // 바닥 그늘: 땅에서 16 m까지 점점 밝아짐
+        diffuseColor.rgb *= mix(1.0, mix(0.58, 1.0, smoothstep(0.0, 16.0, vRel)), gnd * wall * bld);
+        #else
         vec2 cell = vec2(hc / 4.0, vWPos.y / 3.6);
         vec2 fc = fract(cell);
         float win = wall * above * step(0.2, fc.x) * step(fc.x, 0.8) * step(0.28, fc.y) * step(fc.y, 0.82);
@@ -2253,7 +2309,8 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         float wmix = mix(avg, win, near);
         float lit = mix(uLit * avg * 1.3, win * step(1.0 - uLit, rnd), near);
         diffuseColor.rgb = mix(diffuseColor.rgb * mix(0.8, 1.0, wall), uWinDay, wmix * 0.8);
-        totalEmissiveRadiance += uWinNight * lit;`);
+        totalEmissiveRadiance += uWinNight * lit;
+        #endif`);
     };
   // 도로 · 차선 · 횡단보도 · 인도를 그린 한 블록짜리 텍스처 (반복해서 깔면 격자 도로가 됨. 텍스처 가장자리 = 도로 중심)
   function streetTex(pitch, street) {
@@ -2698,11 +2755,19 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     const geo = new THREE.BoxGeometry(1, 1, 1); geo.translate(0, 0.5, 0);
     const cgeo = new THREE.CylinderGeometry(1, 1, 1, 20); cgeo.translate(0, 0.5, 0);
     const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
-    mat.onBeforeCompile = winShader;
+    mat.onBeforeCompile = winShader; mat.defines = { WIN_INFO: '' };
     const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), sc = new V3(), cc = new THREE.Color();
     const matC = new THREE.MeshLambertMaterial({ color: 0xffffff });
-    matC.onBeforeCompile = winShader; matC.defines = { WIN_CYL: '' };
-    const inst = (g, list, isCyl) => {
+    matC.onBeforeCompile = winShader; matC.defines = { WIN_CYL: '', WIN_INFO: '' };
+    const glassSet = new Set([...glass, 0x5a7c98]);
+    const inst = (g0, list, isCyl) => {
+      // 인스턴스마다: 외벽 종류(0~3, 같은 빌딩의 층은 같은 종류) · 유리 · 창문 있는 건물인지 · 땅에 붙었는지(바닥 그늘 · 1층 상가)
+      const g = g0.clone(), info = new Float32Array(list.length * 4);
+      list.forEach((b, k) => {
+        const wmin = isCyl ? b.r * 2 : Math.min(b.w, b.d);
+        info.set([Math.floor(hash(Math.round(b.x), Math.round(b.z) + 77) * 4), glassSet.has(b.color) ? 1 : 0, b.h >= 8 && wmin >= 4 ? 1 : 0, b.y <= L + 0.5 ? 1 : 0], k * 4);
+      });
+      g.setAttribute('aWin', new THREE.InstancedBufferAttribute(info, 4));
       const im = new THREE.InstancedMesh(g, isCyl ? matC : mat, list.length);
       list.forEach((b, k) => {
         sc.set(isCyl ? b.r : b.w, b.h, isCyl ? b.r : b.d);
@@ -9718,7 +9783,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     if (mapId === 'endless') {
       updateEndless(camera.position);
     }
-    if (mapId === 'metro') metUpdate(dt);
+    if (mapId === 'metro') { winU.uCam.value.copy(camera.position); metUpdate(dt); }
     if (msgT > 0) { msgT -= dt; if (msgT <= 0) $('msg').textContent = ''; }
     updateHint(dt);
     updateHUD(dt);
