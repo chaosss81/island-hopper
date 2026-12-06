@@ -2255,19 +2255,21 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         #ifdef WIN_INFO
         // 강변 도시: 외벽 4종 + 유리 커튼월 · 1층 상가 · 옥상 · 바닥 그늘
         float ftype = vInfo.x, isGlass = vInfo.y, bld = vInfo.z, gnd = vInfo.w;
-        float shop = gnd * bld * wall * (1.0 - step(5.0, vRel));
+        float shop = step(0.5, gnd) * step(gnd, 1.5) * bld * wall * (1.0 - step(5.0, vRel));   // gnd 2 = 땅에 붙었지만 상가 없음 (아파트)
         vec2 cell; vec2 fc; float win;
         if (isGlass > 0.5) { cell = vec2(hc / 3.0, vWPos.y / 3.6); fc = fract(cell); win = step(0.04, fc.x) * step(0.07, fc.y); }
         else if (ftype < 0.5) { cell = vec2(hc / 4.0, vWPos.y / 3.6); fc = fract(cell); win = step(0.2, fc.x) * step(fc.x, 0.8) * step(0.28, fc.y) * step(fc.y, 0.82); }
         else if (ftype < 1.5) { cell = vec2(hc / 1.6, vWPos.y / 3.6); fc = fract(cell); win = step(0.1, fc.x) * step(0.4, fc.y) * step(fc.y, 0.88); }    // 가로 띠창
         else if (ftype < 2.5) { cell = vec2(hc / 2.4, vWPos.y / 3.6); fc = fract(cell); win = step(0.36, fc.x) * step(fc.x, 0.9) * step(0.05, fc.y); }   // 세로 핀
-        else { cell = vec2(hc / 3.2, vWPos.y / 2.9); fc = fract(cell); win = step(0.3, fc.x) * step(fc.x, 0.72) * step(0.32, fc.y) * step(fc.y, 0.78); } // 작은 창 (주거)
+        else if (ftype < 3.5) { cell = vec2(hc / 3.2, vWPos.y / 2.9); fc = fract(cell); win = step(0.3, fc.x) * step(fc.x, 0.72) * step(0.32, fc.y) * step(fc.y, 0.78); } // 작은 창 (주거)
+        else { cell = vec2(hc / 3.4, vWPos.y / 2.9); fc = fract(cell); win = step(0.05, fc.x) * step(0.44, fc.y) * step(fc.y, 0.92); }   // 아파트: 층마다 긴 발코니 창
         float face = wall * above * bld * (1.0 - shop);
+        face *= 1.0 - step(3.5, ftype) * step(0.5, abs(vWNormal.x));   // 아파트 옆벽(동서쪽)은 창 없음
         win *= face;
         vec2 lc = isGlass > 0.5 ? floor(vec2(hc / 4.5, vWPos.y / 3.6)) : floor(cell);
         float rnd = fract(sin(dot(lc + floor(vWPos.xz / 50.0) * 13.0, vec2(12.9898, 78.233))) * 43758.5453);
         float near = isGlass > 0.5 ? 1.0 - smoothstep(120.0, 380.0, vWDist) : 1.0 - smoothstep(250.0, 650.0, vWDist);
-        float dens = isGlass > 0.5 ? 0.82 : ftype < 0.5 ? 0.32 : ftype < 1.5 ? 0.48 : ftype < 2.5 ? 0.45 : 0.2;
+        float dens = isGlass > 0.5 ? 0.82 : ftype < 0.5 ? 0.32 : ftype < 1.5 ? 0.48 : ftype < 2.5 ? 0.45 : ftype < 3.5 ? 0.2 : 0.46;
         float wmix = mix(dens * face, win, near);
         float nearL = 1.0 - smoothstep(250.0, 650.0, vWDist);   // 밤 불빛 무늬는 유리도 일반 빌딩과 같은 거리까지
         float winL = isGlass > 0.5 ? face * step(0.12, fract(hc / 4.5)) * step(0.18, fract(vWPos.y / 3.6)) : win;
@@ -2278,6 +2280,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         float fr = pow(1.0 - max(dot(V, N), 0.0), 3.0);
         if (isGlass > 0.5) wcol = base * 0.5 + uWinDay * 0.12;      // 유리 자체는 어둡고 색이 진함
         diffuseColor.rgb = mix(base * mix(0.8, 1.0, wall), wcol, wmix * (isGlass > 0.5 ? 1.0 : 0.85));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93), step(3.5, ftype) * face * step(0.3, fc.y) * step(fc.y, 0.44) * near * 0.55);   // 아파트 발코니 난간
         // 유리: 비친 풍경(위는 하늘, 지평선 아래는 어두운 도시) · 비스듬할수록 강하게 · 판마다 살짝 다른 각도 · 해 쪽 반짝임
         float pv = fract(sin(dot(floor(cell), vec2(27.1, 61.7))) * 43758.5);
         vec3 skyR = mix(uSkyHor, uSkyTop, clamp(R.y * 1.6, 0.0, 1.0));
@@ -2298,7 +2301,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         totalEmissiveRadiance += shop * (1.0 - pillar) * uLit * mix(vec3(1.0, 0.86, 0.62) * step(0.2, rs) * 1.1, scol * 1.6, canopy);
         totalEmissiveRadiance += uWinNight * lit;
         // 바닥 그늘: 땅에서 16 m까지 점점 밝아짐
-        diffuseColor.rgb *= mix(1.0, mix(0.58, 1.0, smoothstep(0.0, 16.0, vRel)), gnd * wall * bld);
+        diffuseColor.rgb *= mix(1.0, mix(0.58, 1.0, smoothstep(0.0, 16.0, vRel)), step(0.5, gnd) * wall * bld);
         #else
         vec2 cell = vec2(hc / 4.0, vWPos.y / 3.6);
         vec2 fc = fract(cell);
@@ -2612,6 +2615,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     const pal = [0x9aa0a6, 0xb7b0a2, 0x7e8a96, 0xa38d7a, 0x8c9399, 0xc4c0b8, 0x6f7f8f, 0x9b7f6a, 0xd2cbbd];
     const glass = [0x5f7c98, 0x6d8ca8, 0x506579, 0x7894a6, 0x46596b, 0x8a9aa6];
     const PT = MET.pitch, inner = PT - MET.street, R = Math.ceil(MET.R / PT), L = MET.land;
+    const BRZ = [-20, -10, -1, 7, 15, 23].map(k => k * PT);   // 다리 6개가 놓이는 도로 선 (둔치 시설이 다리 밑을 피하도록 같이 씀)
     // 랜드마크 타워: 동쪽 강변에서 290 m 들어간 블록 (둘레 3×3 블록은 공원)
     const kOf = z => Math.sqrt(1 + metRd(z) ** 2);
     const TW = { j: -4 }; TW.z = (TW.j + 0.5) * PT;
@@ -2620,6 +2624,10 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     const stz = 13.5 * PT;
     MET_ST = { x: Math.round((metRc(stz) - (metHw(stz) + 340) * kOf(stz)) / PT) * PT, z: stz, ax: 92, az: 122, lights: [] };
     const padCand = [];
+    const aptNums = [], avl = [];   // 아파트 동 번호판 · 항공 장애등 자리
+    let aptN = 0;
+    const tanksR = [];   // 옥상 물탱크 (낮은 다각형 · 그림자 없음)
+    const APC = [0xe9e4d8, 0xdedad0, 0xd8dce0, 0xe6dccb], ACC = [0x3b6aa8, 0x2f8a5a, 0xa8423b, 0xd08a2a, 0x6a4aa0];
     // 관문 빌딩: 동쪽 강변, 동서로 뚫린 구멍(폭 94 m × 높이 150 m) 아래로 도로가 지나감. 두 다리 + 윗부분
     const GT = { j: -15, lists: [[], []] }; GT.z = GT.j * PT;
     GT.i = Math.round((metRc(GT.z) + (metHw(GT.z) + 250) * kOf(GT.z)) / PT - 0.5); GT.x = (GT.i + 0.5) * PT;
@@ -2688,6 +2696,28 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         for (let t = 0; t < 9; t++) trees.push([bx0 + 8 + rnd(10 + t) * (inner - 16), L, bz0 + 8 + rnd(20 + t) * (inner - 16), 0.7 + rnd(30 + t) * 0.6]);
         continue;
       }
+      const zI = Math.floor(i / 3), zJ = Math.floor(j / 3), zn = hash(zI * 7 + 3, zJ * 11 + 5);
+      if (zn < 0.32 && dC > 520 && r > 800 && r < 2550 && sm > 180) {      // 아파트 단지: 남향 판상형 2개 동 + 단지 안 주차장 · 조경
+        const zs = hash(zI * 13 + 1, zJ * 5 + 9);
+        const col = APC[Math.floor(zs * 4)], acc = ACC[Math.floor(hash(zI + 50, zJ + 70) * 5)];
+        const hA = Math.round(14 + zs * 10 + rnd(6) * 4) * 2.9;      // 14~28층
+        boxes.push({ x: cx, z: cz, w: inner - 2, d: inner - 2, y: L, h: 0.3, color: 0x6a9a52 });
+        boxes.push({ x: cx, z: cz, w: inner - 14, d: 13, y: L, h: 0.36, color: 0x76787c });
+        const sw = inner - 12, sd = 13;
+        for (const zo of [-1, 1]) {
+          const mz = cz + zo * 21, h = hA - (zo > 0 ? 0 : 2.9 * Math.floor(rnd(7) * 3));
+          boxes.push({ x: cx, z: mz, w: sw, d: sd, y: L, h, color: col, ft: 4, noShop: true });
+          boxes.push({ x: cx, z: mz, w: sw + 0.4, d: sd + 0.4, y: L + h, h: 2.4, color: acc });              // 옥상 띠 (단지 색)
+          const hx = cx + (rnd(8 + zo) - 0.5) * sw * 0.4;
+          boxes.push({ x: hx, z: mz, w: 10, d: 7, y: L + h + 2.4, h: 4, color: col });                       // 계단 · 승강기실
+          list.push({ x0: cx - sw / 2 - 0.2, x1: cx + sw / 2 + 0.2, z0: mz - sd / 2 - 0.2, z1: mz + sd / 2 + 0.2, top: L + h + 2.4 },
+                    { x0: hx - 5, x1: hx + 5, z0: mz - 3.5, z1: mz + 3.5, top: L + h + 6.4 });
+          const num = aptN++ % 8;
+          for (const sx of [-1, 1]) aptNums.push({ x: cx + sx * (sw / 2 + 0.3), y: L + h - 6, z: mz, ry: sx * Math.PI / 2, n: num });
+          for (let t = 0; t < 4; t++) trees.push([bx0 + 7 + t * 22 + rnd(20 + t + zo) * 6, L, cz + zo * 36, 0.8 + rnd(30 + t + zo) * 0.5]);
+        }
+        continue;
+      }
       const lots = hmax > 200 && rnd(2) < 0.55 ? [[0, 0, 1, 1]]
         : rnd(2) < 0.3 ? [[0, 0, 1, 1]]
         : rnd(3) < 0.55 ? (rnd(4) < 0.5 ? [[0, 0, 0.5, 1], [0.5, 0, 0.5, 1]] : [[0, 0, 1, 0.5], [0, 0.5, 1, 0.5]])
@@ -2706,6 +2736,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
           cyls.push({ x: mx, z: mz, r: rr, y: L, h, color });
           cyls.push({ x: mx, z: mz, r: rr * 0.7, y: L + h, h: h * 0.06, color });
           list.push({ r: rr, x: mx, z: mz, top: L + h }, { r: rr * 0.7, x: mx, z: mz, top: L + h * 1.06 });
+          for (let a = 0; a < 4; a++) avl.push([mx + Math.cos(a * 1.571) * rr * 0.68, L + h * 1.06 + 0.8, mz + Math.sin(a * 1.571) * rr * 0.68]);
         } else if (h > 120 && kind < 0.7) {                             // 계단식 (아래가 넓고 위로 갈수록 좁아짐)
           addAd(mx, mz, w, d, Math.min(h * 0.55, 69), i * 977 + j * 131 + n, list, true);
           const tiers = [[1, 0.55], [0.78, 0.85], [0.55, 1]];
@@ -2716,7 +2747,8 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
             list.push({ x0: mx - tw / 2, x1: mx + tw / 2, z0: mz - td / 2, z1: mz + td / 2, top: L + h * top });
             y0 = h * top;
           }
-          if (rnd(60 + n) < 0.6) { boxes.push({ x: mx, z: mz, w: 1.2, d: 1.2, y: L + h, h: h * 0.18, color: 0xb8bcc0 }); list.push({ x0: mx - 0.6, x1: mx + 0.6, z0: mz - 0.6, z1: mz + 0.6, top: L + h * 1.18 }); }   // 첨탑
+          if (rnd(60 + n) < 0.6) { boxes.push({ x: mx, z: mz, w: 1.2, d: 1.2, y: L + h, h: h * 0.18, color: 0xb8bcc0 }); list.push({ x0: mx - 0.6, x1: mx + 0.6, z0: mz - 0.6, z1: mz + 0.6, top: L + h * 1.18 }); avl.push([mx, L + h * 1.18 + 0.8, mz]); }   // 첨탑
+          else if (h > 150) avl.push([mx, L + h + 1, mz]);
         } else {
           boxes.push({ x: mx, z: mz, w, d, y: L, h, color });
           list.push({ x0, x1, z0, z1, top: L + h });
@@ -2725,16 +2757,38 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
             const cw = w * 0.6, cd = d * 0.6, ch = h * 0.1;
             boxes.push({ x: mx, z: mz, w: cw, d: cd, y: L + h, h: ch, color });
             list.push({ x0: mx - cw / 2, x1: mx + cw / 2, z0: mz - cd / 2, z1: mz + cd / 2, top: L + h + ch });
-            padCand.push({ x: mx, z: mz, y: L + h + ch, r: Math.min(cw, cd) / 2 });
-          } else if (rnd(70 + n) < 0.5) {                               // 낮은 빌딩 옥상 설비
+            padCand.push({ x: mx, z: mz, y: L + h + ch, r: Math.min(cw, cd) / 2, a: avl.length });
+            if (h > 140 && rnd(65 + n) < 0.55) {                         // 통신 안테나 (꼭대기에 항공등)
+              const ax = mx + cw * 0.3, az = mz - cd * 0.3, ah = 14 + rnd(66 + n) * 16;
+              boxes.push({ x: ax, z: az, w: 0.9, d: 0.9, y: L + h + ch, h: ah, color: 0xc4c8cc });
+              list.push({ x0: ax - 0.5, x1: ax + 0.5, z0: az - 0.5, z1: az + 0.5, top: L + h + ch + ah });
+              avl.push([ax, L + h + ch + ah + 0.6, az]);
+            }
+            if (L + h + ch > 150) for (const [ex, ez] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) avl.push([mx + ex * cw / 2, L + h + ch + 0.8, mz + ez * cd / 2]);
+          } else if (rnd(70 + n) < 0.5 || (h > 20 && rnd(75 + n) < 0.45)) {   // 낮은 빌딩 옥상 설비 · 물탱크
+            if (h > 20 && rnd(76 + n) < 0.6) {
+              const tx = mx - w * 0.25, tz = mz + d * 0.22;
+              tanksR.push({ x: tx, z: tz, r: 2.4, y: L + h, h: 3.7 });
+              list.push({ r: 2.6, x: tx, z: tz, top: L + h + 3.7 });
+            }
             for (let e = 0; e < 2; e++) boxes.push({ x: mx + (rnd(80 + e + n) - 0.5) * w * 0.5, z: mz + (rnd(90 + e + n) - 0.5) * d * 0.5, w: 4 + rnd(100 + e) * 5, d: 4 + rnd(110 + e) * 5, y: L + h, h: 2 + rnd(120 + e) * 2.5, color: 0x8c8f92 });
           }
         }
       });
     }
+    // 둔치 시설 자리: 230 m마다, 다리 밑 · 강 끝은 피함 (in = 강 쪽 띠 s 3~20, out = 산책로 바깥 띠 s 45~59)
+    const fac = [];
+    for (let z = -3300; z <= 3300; z += 230) for (const side of [-1, 1]) {
+      const zz = z + side * 70;
+      if (BRZ.some(b => Math.abs(b - zz) < 80)) continue;
+      const pk = hash(zz | 0, side + 40), po = hash(zz | 0, side + 41);
+      if (pk < 0.55) fac.push({ z: zz, side, kind: 'fut', s: 11.5, len: 36, wd: 16 });
+      fac.push(po < 0.4 ? { z: zz, side, kind: 'bas', s: 52, len: 26, wd: 14 } : { z: zz + side * 40, side, kind: 'park', s: 52, len: 50, wd: 13 });
+    }
     // 둔치 공원의 강을 따라 늘어선 가로수 (양쪽 강가 두 줄)
     for (let z = -E; z <= E; z += 21) for (const side of [-1, 1]) for (const ss of [52, 57]) {
       if (hash(z | 0, side * 7 + ss) < 0.15) continue;
+      if (fac.some(f => f.s > 40 && f.side === side && Math.abs(f.z - z) < f.len / 2 + 4)) continue;
       const zz = z + (hash(z | 0, ss) - 0.5) * 6, k = Math.sqrt(1 + metRd(zz) ** 2);
       const x = metRc(zz) + side * (metHw(zz) + ss) * k;
       trees.push([x, 1.6, zz, 0.8 + hash(ss, z | 0) * 0.5]);
@@ -2765,7 +2819,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       const g = g0.clone(), info = new Float32Array(list.length * 4);
       list.forEach((b, k) => {
         const wmin = isCyl ? b.r * 2 : Math.min(b.w, b.d);
-        info.set([Math.floor(hash(Math.round(b.x), Math.round(b.z) + 77) * 4), glassSet.has(b.color) ? 1 : 0, b.h >= 8 && wmin >= 4 ? 1 : 0, b.y <= L + 0.5 ? 1 : 0], k * 4);
+        info.set([b.ft != null ? b.ft : Math.floor(hash(Math.round(b.x), Math.round(b.z) + 77) * 4), glassSet.has(b.color) ? 1 : 0, b.h >= 8 && wmin >= 4 ? 1 : 0, b.y <= L + 0.5 ? (b.noShop ? 2 : 1) : 0], k * 4);
       });
       g.setAttribute('aWin', new THREE.InstancedBufferAttribute(info, 4));
       const im = new THREE.InstancedMesh(g, isCyl ? matC : mat, list.length);
@@ -2928,12 +2982,12 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     // 7) 다리 6개: 격자 도로 선(z = 110 m 배수) 위로 강을 건넘. 상판은 둔치 위까지 높게, 강변도로를 넘어 시가지 도로로 내려옴
     {
       const BRIDGES = [
-        { z: -20 * PT, type: 'girder', H: 16 },
-        { z: -10 * PT, type: 'susp', H: 26 },
-        { z: -1 * PT, type: 'arch', H: 21, col: 0xb8402e },
-        { z: 7 * PT, type: 'stay', H: 24 },
-        { z: 15 * PT, type: 'girder', H: 19 },
-        { z: 23 * PT, type: 'arch', H: 18, col: 0xe6e6e0 },
+        { z: BRZ[0], type: 'girder', H: 16 },
+        { z: BRZ[1], type: 'susp', H: 26 },
+        { z: BRZ[2], type: 'arch', H: 21, col: 0xb8402e },
+        { z: BRZ[3], type: 'stay', H: 24 },
+        { z: BRZ[4], type: 'girder', H: 19 },
+        { z: BRZ[5], type: 'arch', H: 18, col: 0xe6e6e0 },
       ];
       const bb = [], lines = [], dP = [], dC = [], colT = new THREE.Color(0x3b3d42), colS = new THREE.Color(0x9c9a94), colB = new THREE.Color(0x7d7b76), colY = new THREE.Color(0xe8c84a);
       const dq = (a, b, c, d, cl) => { for (const v of [a, b, c, a, c, d]) { dP.push(...v); dC.push(cl.r, cl.g, cl.b); } };
@@ -3021,6 +3075,75 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       ls.frustumCulled = false; metroGroup.add(ls);
     }
 
+    {
+      const tg = new THREE.CylinderGeometry(1, 1, 1, 8); tg.translate(0, 0.5, 0);
+      const tmk = new THREE.InstancedMesh(tg, new THREE.MeshLambertMaterial({ color: 0x8e9ea6 }), Math.max(1, tanksR.length));
+      tanksR.forEach((b, n) => { sc.set(b.r, b.h, b.r); m4.compose(new V3(b.x, b.y, b.z), qq, sc); tmk.setMatrixAt(n, m4); });
+      tmk.count = tanksR.length; tmk.frustumCulled = false; metroGroup.add(tmk);
+    }
+    // 아파트 동 번호 (옆벽 위쪽 · 단지 색과 무관하게 진회색)
+    {
+      const e3 = new THREE.Euler(), pg = new THREE.PlaneGeometry(1, 1);
+      for (let k = 0; k < 8; k++) {
+        const list = aptNums.filter(a => a.n === k);
+        if (!list.length) continue;
+        const cv = document.createElement('canvas'); cv.width = 128; cv.height = 64;
+        const g = cv.getContext('2d'); g.fillStyle = '#3a3f46'; g.font = 'bold 54px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText(String(101 + k), 64, 34);
+        const t = new THREE.CanvasTexture(cv); t.anisotropy = 4;
+        const im = new THREE.InstancedMesh(pg, new THREE.MeshLambertMaterial({ map: t, transparent: true, alphaTest: 0.4 }), list.length);
+        list.forEach((a, n) => { qq.setFromEuler(e3.set(0, a.ry, 0)); sc.set(9, 4.5, 1); m4.compose(new V3(a.x, a.y, a.z), qq, sc); im.setMatrixAt(n, m4); });
+        qq.identity(); im.frustumCulled = false; metroGroup.add(im);
+      }
+    }
+    // 둔치 시설: 바닥 그림(캔버스) + 주차장의 차 + 경기장 조명
+    {
+      const mkT = draw => { const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128; const g = cv.getContext('2d'); g.lineWidth = 3; g.strokeStyle = '#f4f4f0'; draw(g, 256, 128); const t = new THREE.CanvasTexture(cv); t.anisotropy = 4; return t; };
+      const TX = {
+        fut: mkT((g, W, H) => {
+          for (let k = 0; k < 8; k++) { g.fillStyle = k % 2 ? '#3d8a37' : '#47983f'; g.fillRect(k * W / 8, 0, W / 8, H); }
+          g.strokeRect(6, 6, W - 12, H - 12); g.beginPath(); g.moveTo(W / 2, 6); g.lineTo(W / 2, H - 6); g.stroke();
+          g.beginPath(); g.arc(W / 2, H / 2, 18, 0, 7); g.stroke(); g.strokeRect(6, H / 2 - 28, 32, 56); g.strokeRect(W - 38, H / 2 - 28, 32, 56);
+        }),
+        bas: mkT((g, W, H) => {
+          g.fillStyle = '#2f6c8f'; g.fillRect(0, 0, W, H); g.fillStyle = '#c96a3c'; g.fillRect(16, 14, W - 32, H - 28);
+          g.strokeRect(16, 14, W - 32, H - 28); g.beginPath(); g.moveTo(W / 2, 14); g.lineTo(W / 2, H - 14); g.stroke();
+          g.beginPath(); g.arc(W / 2, H / 2, 13, 0, 7); g.stroke();
+          g.fillStyle = '#a8553a'; g.fillRect(16, H / 2 - 16, 40, 32); g.fillRect(W - 56, H / 2 - 16, 40, 32); g.strokeRect(16, H / 2 - 16, 40, 32); g.strokeRect(W - 56, H / 2 - 16, 40, 32);
+        }),
+        park: mkT((g, W, H) => {
+          g.fillStyle = '#5f6266'; g.fillRect(0, 0, W, H); g.lineWidth = 2;
+          for (let x = 6; x < W; x += 13) { g.beginPath(); g.moveTo(x, 3); g.lineTo(x, 46); g.moveTo(x, H - 46); g.lineTo(x, H - 3); g.stroke(); }
+        }),
+      };
+      const pg = new THREE.PlaneGeometry(1, 1, 10, 4); pg.rotateX(-Math.PI / 2);   // 잘게 나눔: 로그 깊이 버퍼에선 큰 삼각형 한가운데가 땅 밑으로 묻힘
+      const parked = [];
+      for (const kind of ['fut', 'bas', 'park']) {
+        const list = fac.filter(f => f.kind === kind);
+        if (!list.length) continue;
+        const im = new THREE.InstancedMesh(pg, new THREE.MeshLambertMaterial({ map: TX[kind] }), list.length);
+        list.forEach((f, n) => {
+          const k = kOf(f.z), yaw = Math.atan2(metRd(f.z), 1), x = metRc(f.z) + f.side * (metHw(f.z) + f.s) * k;
+          qq.setFromAxisAngle(metY, yaw + Math.PI / 2); sc.set(f.len, 1, f.wd); m4.compose(new V3(x, 1.68, f.z), qq, sc); im.setMatrixAt(n, m4);
+          const ax = Math.sin(yaw), az = Math.cos(yaw), nx = az * f.side, nz = -ax * f.side;   // 강 방향 · 강에서 바깥 방향
+          if (kind === 'park') for (let c = 0; c < 18; c++) for (const row of [-1, 1]) {
+            if (hash(f.z * 3 + c | 0, row + 9) < 0.35) continue;
+            const u = -f.len / 2 + 2 + c * 2.6, v = row * 4.4;
+            parked.push([x + ax * u + nx * v, f.z + az * u + nz * v, yaw, hash(c, f.z | 0)]);
+          }
+          if (kind !== 'park') for (const u of [-1, 1]) for (const v of [-1, 1]) lamp(x + ax * u * f.len * 0.5 + nx * v * f.wd * 0.55, 9, f.z + az * u * f.len * 0.5 + nz * v * f.wd * 0.55, 0xf4f8ff);
+        });
+        qq.identity(); im.receiveShadow = true; im.frustumCulled = false; metroGroup.add(im);
+      }
+      const CARC = [0xf2f2f0, 0x1c1d20, 0x8a8f96, 0xb8bcc2, 0x2a3c6a, 0x8c1c20, 0x3a4a3a, 0xd8d2c0];
+      const pm = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0xffffff }), Math.max(1, parked.length));
+      parked.forEach(([x, z, yaw, hh], n) => {
+        qq.setFromAxisAngle(metY, yaw + Math.PI / 2); sc.set(2, 1.45, 4.4); m4.compose(new V3(x, 1.6, z), qq, sc); pm.setMatrixAt(n, m4);
+        pm.setColorAt(n, cc.set(CARC[Math.floor(hh * CARC.length)]));
+      });
+      qq.identity(); pm.count = parked.length; pm.castShadow = true; pm.frustumCulled = false; metroGroup.add(pm);
+      MET.facCount = fac.length; MET.parked = parked.length; MET.aptCount = aptN; MET.avl = avl.length;
+    }
     // 8) 가로등: 강변도로 양쪽(주황) · 둔치 산책로(흰빛) · 시가지 교차로와 도로 가운데(따뜻한 흰빛)
     for (let z = -E; z <= E; z += 34) for (const side of [-1, 1]) {
       const kk = kOf(z), rc = metRc(z), hw = metHw(z), xs = sv => rc + side * (hw + sv) * kk;
@@ -3043,6 +3166,12 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       const g2 = new THREE.BufferGeometry();
       g2.setAttribute('position', new THREE.Float32BufferAttribute(lampP, 3)); g2.setAttribute('color', new THREE.Float32BufferAttribute(lampC, 3));
       const pm = new THREE.Points(g2, ptsMat(7)); pm.frustumCulled = false; pm.visible = false; metroGroup.add(pm); night.pts.push(pm);
+    }
+    if (avl.length) {   // 항공 장애등 빛 번짐: 멀리서도 보이게 (빨간 구슬과 같이 깜빡임)
+      const g3 = new THREE.BufferGeometry(), col = [];
+      for (let n = 0; n < avl.length; n++) col.push(1, 0.16, 0.08);
+      g3.setAttribute('position', new THREE.Float32BufferAttribute(avl.flat(), 3)); g3.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      const ap = new THREE.Points(g3, ptsMat(16)); ap.material.opacity = 1; ap.material.fog = false; ap.frustumCulled = false; metroGroup.add(ap); metBlink.push(ap);
     }
     // 9) 차량: 다리 위 양방향 · 강변도로 양방향 (낮엔 차체, 밤엔 전조등 · 미등)
     const cars = [], cpal = [0xe8e8e8, 0x202224, 0x9a9ea4, 0xb83a2c, 0x2c4a8a, 0xd8c8a0, 0x3a5a3a, 0xf0f0f0];
