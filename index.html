@@ -2362,7 +2362,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   const MET = { out: 3000, land: 6, pitch: 110, street: 30, setback: 5, R: 2700, ext: 5200 };
   const metRc = z => 260 * Math.sin(z / 1300 + 0.6) + 120 * Math.sin(z / 530 + 2);        // 강 중심선 x
   const metRd = z => 0.2 * Math.cos(z / 1300 + 0.6) + 0.22642 * Math.cos(z / 530 + 2);    // 그 기울기 dx/dz
-  const metHw = z => 270 + 50 * Math.sin(z / 900 + 1);                                    // 강폭의 절반 (440~640 m)
+  const metHw = z => 150 + 25 * Math.sin(z / 900 + 1);                                    // 강폭의 절반 (250~350 m)
   const metS = (x, z) => Math.abs(x - metRc(z)) / Math.sqrt(1 + metRd(z) ** 2) - metHw(z);
   const metRiverH = s => s < -45 ? -9 : s < 0 ? -9 + 10.3 * smooth(-45, 0, s) : s < 60 ? 1.3 + 0.3 * smooth(0, 8, s) : 1.6 + 4.4 * smooth(60, 78, s);
   function metHill(x, z) {   // 도시를 둘러싼 산 (반지름 2.85 km부터)
@@ -2376,11 +2376,35 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   // 도심 두 곳 (강 서쪽 · 동쪽)
   const MET_CBD = [{ x: metRc(-700) - metHw(-700) - 720, z: -700, h: 330, r: 560 }, { x: metRc(900) + metHw(900) + 660, z: 900, h: 300, r: 500 }];
   const metLots = new Map();   // "i,j" 블록 → 빌딩 바닥(사각형 또는 원)과 옥상 높이 (충돌용)
+  let MET_ST = null;          // 스타디움 { x, z, ax, az }
+  const metBr = [];           // 다리 충돌: 상판 · 기둥 · 주탑 상자 · 케이블 면
+  const metBlink = [];        // 깜빡이는 항공등
   function metTop(x, z) {
     let t = Math.max(metH(x, z), 0);
+    const S = MET_ST;
+    if (S && Math.abs(x - S.x) < S.ax + 14 && Math.abs(z - S.z) < S.az + 14) {
+      const rho = Math.hypot((x - S.x) / S.ax, (z - S.z) / S.az);
+      if (rho <= 1.02) t = Math.max(t, MET.land + (rho < 0.6 ? 0.4 : rho < 0.8 ? 2 + 32 * (rho - 0.6) / 0.37 : 45));   // 경기장 · 관중석 · 지붕
+      for (const L of S.lights) if (Math.hypot(x - L.x, z - L.z) < 2.5) t = Math.max(t, L.top);
+    }
     const list = metLots.get(Math.floor(x / MET.pitch) + ',' + Math.floor(z / MET.pitch));
     if (list) for (const b of list) if (b.top > t && (b.r ? Math.hypot(x - b.x, z - b.z) <= b.r : x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1)) t = b.top;
     return t;
+  }
+  // 다리에 부딪혔는지 (상판 위아래 · 기둥 · 주탑 · 케이블이 늘어선 면). 상판 아래 빈 공간은 지나갈 수 있음
+  function metHit(x, y, z) {
+    for (const b of metBr) {
+      if (Math.abs(z - b.z) > 32 || x < b.xw - 25 || x > b.xe + 25) continue;
+      if (x >= b.xw && x <= b.xe && Math.abs(z - b.z) < b.W / 2 + 0.8) { const yd = b.deckY(x); if (y < yd + 2.6 && y > yd - b.TH - 2) return true; }
+      for (const q of b.boxes) if (x > q.x0 - 1 && x < q.x1 + 1 && z > q.z0 - 1 && z < q.z1 + 1 && y > q.y0 - 2 && y < q.y1 + 2) return true;
+      const c = b.cur;
+      if (c && x > c.x0 && x < c.x1 && (Math.abs(z - c.za) < 2.2 || Math.abs(z - c.zb) < 2.2) && y > b.deckY(x) && y < c.top(x)) return true;
+    }
+    return false;
+  }
+  function metUpdate(dt) {
+    const on = (performance.now() / 1000) % 1.6 < 0.25;
+    for (const m of metBlink) m.visible = on;
   }
   const metroGroup = new THREE.Group();
   metroGroup.visible = false;
@@ -2423,7 +2447,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         float zz = vMW.z;
         float rc = 260.0 * sin(zz / 1300.0 + 0.6) + 120.0 * sin(zz / 530.0 + 2.0);
         float rd = 0.2 * cos(zz / 1300.0 + 0.6) + 0.22642 * cos(zz / 530.0 + 2.0);
-        float s = abs(vMW.x - rc) / sqrt(1.0 + rd * rd) - (270.0 + 50.0 * sin(zz / 900.0 + 1.0));
+        float s = abs(vMW.x - rc) / sqrt(1.0 + rd * rd) - (150.0 + 25.0 * sin(zz / 900.0 + 1.0));
         float n1 = fract(sin(dot(floor(vMW.xz / 3.0), vec2(12.9898, 78.233))) * 43758.5453);
         vec3 grass = mix(vec3(0.32, 0.47, 0.22), vec3(0.35, 0.5, 0.24), n1);
         vec3 col = diffuseColor.rgb;
@@ -2451,9 +2475,27 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     const pal = [0x9aa0a6, 0xb7b0a2, 0x7e8a96, 0xa38d7a, 0x8c9399, 0xc4c0b8, 0x6f7f8f, 0x9b7f6a, 0xd2cbbd];
     const glass = [0x5f7c98, 0x6d8ca8, 0x506579, 0x7894a6, 0x46596b, 0x8a9aa6];
     const PT = MET.pitch, inner = PT - MET.street, R = Math.ceil(MET.R / PT), L = MET.land;
+    // 랜드마크 타워: 동쪽 강변에서 290 m 들어간 블록 (둘레 3×3 블록은 공원)
+    const kOf = z => Math.sqrt(1 + metRd(z) ** 2);
+    const TW = { j: -4 }; TW.z = (TW.j + 0.5) * PT;
+    TW.i = Math.round((metRc(TW.z) + (metHw(TW.z) + 290) * kOf(TW.z)) / PT - 0.5); TW.x = (TW.i + 0.5) * PT;
+    // 스타디움: 서쪽 강변 2×3 블록 광장 (가운데가 도로 선 위)
+    const stz = 13.5 * PT;
+    MET_ST = { x: Math.round((metRc(stz) - (metHw(stz) + 340) * kOf(stz)) / PT) * PT, z: stz, ax: 92, az: 122, lights: [] };
+    const padCand = [];
     for (let i = -R; i < R; i++) for (let j = -R; j < R; j++) {
       const cx = (i + 0.5) * PT, cz = (j + 0.5) * PT, r = Math.hypot(cx, cz);
       if (r > MET.R) continue;
+      if (Math.abs(i - TW.i) <= 1 && Math.abs(j - TW.j) <= 1) {           // 타워 공원
+        const mid = i === TW.i && j === TW.j;
+        boxes.push({ x: cx, z: cz, w: inner - 2, d: inner - 2, y: L, h: 0.4, color: mid ? 0xb9b5aa : 0x5d8f4a });
+        if (!mid) for (let t = 0; t < 10; t++) trees.push([i * PT + 22 + hash(i * 7 + t, j * 3) * (inner - 14), L, j * PT + 22 + hash(j * 7 + t, i * 3 + 1) * (inner - 14), 0.8 + hash(t, i + j) * 0.5]);
+        continue;
+      }
+      if (Math.abs(cx - MET_ST.x) < PT && Math.abs(cz - MET_ST.z) < PT * 1.5) {   // 스타디움 광장
+        boxes.push({ x: cx, z: cz, w: inner + 2, d: inner + 2, y: L, h: 0.3, color: 0xb4b1a8 });
+        continue;
+      }
       const x0b = i * PT, z0b = j * PT;
       const sm = Math.min(metS(x0b, z0b), metS(x0b + PT, z0b), metS(x0b, z0b + PT), metS(x0b + PT, z0b + PT), metS(cx, cz));
       const rnd = k => hash(i * 31 + k + 911, j * 17 - k * 7 + 433);
@@ -2514,6 +2556,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
             const cw = w * 0.6, cd = d * 0.6, ch = h * 0.1;
             boxes.push({ x: mx, z: mz, w: cw, d: cd, y: L + h, h: ch, color });
             list.push({ x0: mx - cw / 2, x1: mx + cw / 2, z0: mz - cd / 2, z1: mz + cd / 2, top: L + h + ch });
+            padCand.push({ x: mx, z: mz, y: L + h + ch, r: Math.min(cw, cd) / 2 });
           } else if (rnd(70 + n) < 0.5) {                               // 낮은 빌딩 옥상 설비
             for (let e = 0; e < 2; e++) boxes.push({ x: mx + (rnd(80 + e + n) - 0.5) * w * 0.5, z: mz + (rnd(90 + e + n) - 0.5) * d * 0.5, w: 4 + rnd(100 + e) * 5, d: 4 + rnd(110 + e) * 5, y: L + h, h: 2 + rnd(120 + e) * 2.5, color: 0x8c8f92 });
           }
@@ -2551,6 +2594,178 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     tm.castShadow = true;
     tm.frustumCulled = false;
     metroGroup.add(tm);
+
+    // 4) 랜드마크 타워 (높이 460 m): 받침 → 가는 기둥 → 전망대(유리) → 위 전망층 → 안테나 · 꼭대기 항공등
+    {
+      const lathe = (pts, col, emi = 0) => {
+        const m = new THREE.Mesh(new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 28), new THREE.MeshLambertMaterial({ color: col, emissive: emi }));
+        m.position.set(TW.x, L, TW.z); m.castShadow = true; metroGroup.add(m); return m;
+      };
+      lathe([[0, 0], [19, 0], [17, 6], [11, 26], [8.5, 120], [7, 316], [0, 316]], 0xe4e2dc);
+      lathe([[0, 314], [9, 314], [21, 322], [25, 331], [23, 343], [12, 349], [0, 349]], 0x4f6478);
+      lathe([[0, 348], [6.5, 348], [6.5, 368], [13, 371], [13, 379], [4, 382], [0, 382]], 0xe4e2dc);
+      lathe([[0, 380], [1.8, 380], [1.2, 455], [0, 458]], 0xd8d8d8);
+      for (const k of [0, 1, 2]) {   // 안테나의 붉은 띠
+        const b = new THREE.Mesh(new THREE.CylinderGeometry(1.75 - k * 0.15, 1.75 - k * 0.15, 6, 10), new THREE.MeshLambertMaterial({ color: 0xc8402e }));
+        b.position.set(TW.x, L + 392 + k * 22, TW.z); metroGroup.add(b);
+      }
+      const bl = new THREE.Mesh(new THREE.SphereGeometry(2.4, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff3020, fog: false }));
+      bl.position.set(TW.x, L + 459, TW.z); metroGroup.add(bl); metBlink.push(bl);
+      const list = []; metLots.set(TW.i + ',' + TW.j, list);
+      list.push({ r: 19, x: TW.x, z: TW.z, top: L + 26 }, { r: 9, x: TW.x, z: TW.z, top: L + 316 }, { r: 25, x: TW.x, z: TW.z, top: L + 349 }, { r: 13, x: TW.x, z: TW.z, top: L + 382 }, { r: 2.2, x: TW.x, z: TW.z, top: L + 458 });
+      MET.tower = { x: TW.x, z: TW.z, h: 458 };
+    }
+    // 5) 스타디움: 타원 관중석(구역마다 색) + 바깥벽 + 지붕 고리 + 잔디 경기장 + 조명탑 4개
+    {
+      const S = MET_ST, N = 72, Pp = [], Cc = [], col = new THREE.Color();
+      const ring = (k, sc, y) => [S.x + Math.sin(k / N * Math.PI * 2) * S.ax * sc, y, S.z + Math.cos(k / N * Math.PI * 2) * S.az * sc];
+      const quad = (a, b, c, d, hex) => { col.set(hex); for (const v of [a, b, c, a, c, d]) { Pp.push(...v); Cc.push(col.r, col.g, col.b); } };
+      const seat = [0x2f5fa8, 0x3a6cb8, 0xd8d8d2, 0xc8402e];
+      for (let k = 0; k < N; k++) {
+        const sec = Math.floor(k / 6), aisle = k % 6 === 5;
+        quad(ring(k, 0.6, L), ring(k + 1, 0.6, L), ring(k + 1, 0.6, L + 2), ring(k, 0.6, L + 2), 0x4f5a4a);                     // 경기장 둘레 벽
+        quad(ring(k, 0.6, L + 2), ring(k + 1, 0.6, L + 2), ring(k + 1, 0.97, L + 34), ring(k, 0.97, L + 34), aisle ? 0x9a9a96 : seat[sec % 2 + (sec % 6 === 0 ? 2 : 0)]);   // 관중석
+        quad(ring(k, 0.97, L + 34), ring(k + 1, 0.97, L + 34), ring(k + 1, 1, L + 36), ring(k, 1, L + 36), 0x9c9a94);
+        quad(ring(k, 1, L + 36), ring(k + 1, 1, L + 36), ring(k + 1, 1, L), ring(k, 1, L), k % 3 === 0 ? 0xbdb9b0 : 0xdcd8cf);   // 바깥벽 (기둥 무늬)
+        quad(ring(k, 0.8, L + 44), ring(k + 1, 0.8, L + 44), ring(k + 1, 1.03, L + 41), ring(k, 1.03, L + 41), 0xf0f0ec);         // 지붕
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(Pp, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(Cc, 3));
+      g.computeVertexNormals();
+      const st = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+      st.castShadow = true; st.receiveShadow = true; metroGroup.add(st);
+      const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+      const c2 = cv.getContext('2d'), pw = 68 / (S.ax * 1.2) * 256, pl = 105 / (S.az * 1.2) * 256;
+      for (let k = 0; k < 16; k++) { c2.fillStyle = k % 2 ? '#3f8a3a' : '#4a9a43'; c2.fillRect(0, k * 16, 256, 16); }
+      c2.strokeStyle = '#eef2ea'; c2.lineWidth = 2;
+      c2.strokeRect(128 - pw / 2, 128 - pl / 2, pw, pl);
+      c2.beginPath(); c2.moveTo(128 - pw / 2, 128); c2.lineTo(128 + pw / 2, 128); c2.stroke();
+      c2.beginPath(); c2.arc(128, 128, pw * 0.13, 0, Math.PI * 2); c2.stroke();
+      for (const sy of [-1, 1]) c2.strokeRect(128 - pw * 0.3, 128 + sy * pl / 2 - (sy > 0 ? pl * 0.16 : 0), pw * 0.6, pl * 0.16);
+      const ft = new THREE.CanvasTexture(cv); ft.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      const field = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.MeshLambertMaterial({ map: ft }));
+      field.rotation.x = -Math.PI / 2; field.scale.set(S.ax * 0.6, S.az * 0.6, 1); field.position.set(S.x, L + 0.4, S.z);
+      field.receiveShadow = true; metroGroup.add(field);
+      for (const a of [0.7, 2.44, 3.84, 5.58]) {
+        const lx = S.x + Math.sin(a) * S.ax * 1.1, lz = S.z + Math.cos(a) * S.az * 1.1;
+        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 1.1, 62, 8), new THREE.MeshLambertMaterial({ color: 0xa8a8a8 }));
+        mast.position.set(lx, L + 31, lz); metroGroup.add(mast);
+        const pan = new THREE.Mesh(new THREE.BoxGeometry(10, 5, 1.2), new THREE.MeshLambertMaterial({ color: 0x777777, emissive: 0x333322 }));
+        pan.position.set(lx, L + 63, lz); pan.lookAt(S.x, L, S.z); metroGroup.add(pan);
+        S.lights.push({ x: lx, z: lz, top: L + 66 });
+      }
+    }
+    // 6) 헬리패드: 옥상 층이 있는 가장 높은 빌딩 중 서로 350 m 넘게 떨어진 6곳
+    {
+      padCand.sort((a, b) => b.y - a.y);
+      const pads = [];
+      for (const c of padCand) { if (c.r >= 10 && pads.every(q => Math.hypot(q.x - c.x, q.z - c.z) > 350)) pads.push(c); if (pads.length >= 6) break; }
+      const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+      const g = cv.getContext('2d');
+      g.fillStyle = '#3d4044'; g.beginPath(); g.arc(64, 64, 63, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#f2c230'; g.lineWidth = 6; g.beginPath(); g.arc(64, 64, 56, 0, Math.PI * 2); g.stroke();
+      g.strokeStyle = '#f4f4f0'; g.lineWidth = 3; g.beginPath(); g.arc(64, 64, 47, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = '#f4f4f0'; g.fillRect(40, 34, 11, 60); g.fillRect(77, 34, 11, 60); g.fillRect(40, 58, 48, 11);
+      const tex = new THREE.CanvasTexture(cv);
+      const pm = new THREE.MeshLambertMaterial({ map: tex, transparent: true });
+      for (const q of pads) {
+        const r = Math.min(15, q.r * 0.9);
+        const m = new THREE.Mesh(new THREE.CircleGeometry(r, 32), pm);
+        m.rotation.x = -Math.PI / 2; m.position.set(q.x, q.y + 0.12, q.z); metroGroup.add(m);
+        q.pr = r;
+      }
+      MET.pads = pads;
+    }
+    // 7) 다리 6개: 격자 도로 선(z = 110 m 배수) 위로 강을 건넘. 상판은 둔치 위까지 높게, 강변도로를 넘어 시가지 도로로 내려옴
+    {
+      const BRIDGES = [
+        { z: -20 * PT, type: 'girder', H: 16 },
+        { z: -10 * PT, type: 'susp', H: 26 },
+        { z: -1 * PT, type: 'arch', H: 21, col: 0xb8402e },
+        { z: 7 * PT, type: 'stay', H: 24 },
+        { z: 15 * PT, type: 'girder', H: 19 },
+        { z: 23 * PT, type: 'arch', H: 18, col: 0xe6e6e0 },
+      ];
+      const bb = [], lines = [], dP = [], dC = [], colT = new THREE.Color(0x3b3d42), colS = new THREE.Color(0x9c9a94), colB = new THREE.Color(0x7d7b76), colY = new THREE.Color(0xe8c84a);
+      const dq = (a, b, c, d, cl) => { for (const v of [a, b, c, a, c, d]) { dP.push(...v); dC.push(cl.r, cl.g, cl.b); } };
+      const box = (B, x, y0, y1, z, w, d, color, solid = true) => {
+        bb.push({ x, z, y: y0, w, h: y1 - y0, d, color });
+        if (solid) B.boxes.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, y0, y1 });
+      };
+      const tubes = [];
+      for (const D of BRIDGES) {
+        const z = D.z, H = D.H, W = 22, TH = 2.4, kk = kOf(z), rc = metRc(z), hw = metHw(z);
+        const xAt = (side, sv) => rc + side * (hw + sv) * kk;
+        const deckY = x => { const sv = metS(x, z); return sv <= 60 ? H : H - (H - 6.3) * smooth(60, 214, sv); };
+        const B = { z, W, TH, xw: xAt(-1, 214), xe: xAt(1, 214), deckY, boxes: [], cur: null };
+        metBr.push(B);
+        // 상판 (아스팔트 윗면 · 콘크리트 옆면 · 난간 · 노란 중앙선)
+        const n = Math.ceil((B.xe - B.xw) / 6);
+        for (let k = 0; k < n; k++) {
+          const x0 = B.xw + (B.xe - B.xw) * k / n, x1 = B.xw + (B.xe - B.xw) * (k + 1) / n, y0 = deckY(x0), y1 = deckY(x1), zl = z - W / 2, zr = z + W / 2;
+          dq([x0, y0, zl], [x0, y0, zr], [x1, y1, zr], [x1, y1, zl], colT);
+          dq([x0, y0 - TH, zl], [x1, y1 - TH, zl], [x1, y1 - TH, zr], [x0, y0 - TH, zr], colB);
+          dq([x0, y0 + 1.1, zl], [x1, y1 + 1.1, zl], [x1, y1 - TH, zl], [x0, y0 - TH, zl], colS);
+          dq([x0, y0 + 1.1, zr], [x0, y0 - TH, zr], [x1, y1 - TH, zr], [x1, y1 + 1.1, zr], colS);
+          if (k % 2 === 0) dq([x0, y0 + 0.04, z - 0.25], [x0, y0 + 0.04, z + 0.25], [x1, y1 + 0.04, z + 0.25], [x1, y1 + 0.04, z - 0.25], colY);
+        }
+        // 교각: 상판 밑이 땅에서 4 m 넘게 뜬 곳마다 (주경간 다리는 물 위엔 없음)
+        const mainSpan = D.type !== 'girder';
+        for (let x = B.xw + 30; x < B.xe - 20; x += mainSpan ? 42 : 46) {
+          const sv = metS(x, z), yb = deckY(x) - TH, gy = metH(x, z);
+          if (yb - gy < 4 || (mainSpan && sv < 2)) continue;
+          for (const oz of [-6.5, 6.5]) box(B, x, gy - 0.5, yb, z + oz, 2.6, 2.6, 0xa9a69e);
+          box(B, x, yb - 1.8, yb, z, 3.2, W - 2, 0xa9a69e);
+        }
+        const za = z - W / 2 - 2.2, zb = z + W / 2 + 2.2;
+        const hang = (x, y0, y1) => { for (const zz of [za, zb]) lines.push(x, y0, zz, x, y1, zz); };
+        if (D.type === 'susp') {   // 현수교: 물속 주탑 2개 + 주케이블 + 행어
+          const xT = [xAt(-1, -24), xAt(1, -24)], Tt = H + 80, xm = (xT[0] + xT[1]) / 2, half = (xT[1] - xT[0]) / 2;
+          const xA = [xAt(-1, 212), xAt(1, 212)];
+          const cab = x => x < xT[0] ? 8 + (Tt - 8) * (x - xA[0]) / (xT[0] - xA[0]) : x > xT[1] ? 8 + (Tt - 8) * (xA[1] - x) / (xA[1] - xT[1]) : H + 5 + (Tt - H - 5) * ((x - xm) / half) ** 2;
+          for (const x of xT) {
+            for (const zz of [za, zb]) box(B, x, -9, Tt + 3, zz, 4.5, 4.5, 0xc9c4b8);
+            for (const y of [H - 6, H + 38, Tt - 2]) box(B, x, y, y + 4, z, 4.5, W + 9, 0xc9c4b8);
+          }
+          for (const x of xA) for (const zz of [za, zb]) box(B, x, 5, 11, zz, 9, 6, 0x9c9a94);
+          for (const zz of [za, zb]) { const pts = []; for (let x = xA[0]; x <= xA[1] + 0.1; x += (xA[1] - xA[0]) / 120) pts.push(new V3(x, cab(x), zz)); tubes.push([pts, 0.75, 0x8a8c90]); }
+          for (let x = xA[0] + 10; x < xA[1] - 5; x += 10) { const yc = cab(x), yd = deckY(x) + 1; if (yc - yd > 2 && Math.abs(x - xT[0]) > 4 && Math.abs(x - xT[1]) > 4) hang(x, yd, yc); }
+          B.cur = { x0: xA[0], x1: xA[1], za, zb, top: cab };
+        } else if (D.type === 'stay') {   // 사장교: 강 한가운데 H형 주탑 + 부채꼴 케이블
+          const Tt = H + 88;
+          for (const zz of [za, zb]) box(B, rc, -9, Tt, zz, 4.5, 4.5, 0xdcdad4);
+          for (const y of [H - 6, Tt - 6]) box(B, rc, y, y + 4, z, 4.5, W + 9, 0xdcdad4);
+          for (let k = 1; k <= 11; k++) for (const sd of [-1, 1]) {
+            const xd = rc + sd * (18 + k * 13), ya = H + 44 + k * 3.6;
+            for (const zz of [za, zb]) lines.push(rc + sd * 1.5, ya, zz, xd, deckY(xd) + 1, zz);
+          }
+          B.cur = { x0: rc - 165, x1: rc + 165, za, zb, top: x => H + 84 * (1 - Math.abs(x - rc) / 165) };
+        } else if (D.type === 'arch') {   // 아치교: 강가 근처에서 솟는 두 아치 + 행어 + 위쪽 가로보
+          const x0 = xAt(-1, -10), x1 = xAt(1, -10), rise = 52;
+          const ay = x => { const t = (x - x0) / (x1 - x0); return H - 3 + rise * 4 * t * (1 - t); };
+          for (const zz of [za, zb]) { const pts = []; for (let k = 0; k <= 48; k++) { const x = x0 + (x1 - x0) * k / 48; pts.push(new V3(x, ay(x), zz)); } tubes.push([pts, 1.5, D.col]); }
+          for (const x of [x0, x1]) for (const zz of [za, zb]) box(B, x, -9, H - 2, zz, 5, 5, 0xa9a69e);
+          for (let x = x0 + 12; x < x1 - 8; x += 12) { const yc = ay(x), yd = deckY(x) + 1; if (yc - yd > 3) hang(x, yd, yc); }
+          for (let x = x0 + (x1 - x0) * 0.2; x < x1 - (x1 - x0) * 0.18; x += 24) box(B, x, ay(x) - 0.7, ay(x) + 0.7, z, 1.4, W + 4.4, D.col, false);
+          B.cur = { x0, x1, za, zb, top: ay };
+        }
+      }
+      const dg = new THREE.BufferGeometry();
+      dg.setAttribute('position', new THREE.Float32BufferAttribute(dP, 3)); dg.setAttribute('color', new THREE.Float32BufferAttribute(dC, 3));
+      dg.computeVertexNormals();
+      const deck = new THREE.Mesh(dg, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+      deck.castShadow = true; deck.receiveShadow = true; deck.frustumCulled = false; metroGroup.add(deck);
+      const bm = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0xffffff }), bb.length);
+      bb.forEach((b, k) => { sc.set(b.w, b.h, b.d); m4.compose(new V3(b.x, b.y, b.z), qq, sc); bm.setMatrixAt(k, m4); bm.setColorAt(k, cc.set(b.color)); });
+      bm.castShadow = true; bm.receiveShadow = true; bm.frustumCulled = false; metroGroup.add(bm);
+      for (const [pts, rad, color] of tubes) {
+        const tm2 = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), pts.length * 2, rad, 6), new THREE.MeshLambertMaterial({ color }));
+        tm2.castShadow = true; tm2.frustumCulled = false; metroGroup.add(tm2);
+      }
+      const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
+      const ls = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x6e7074 }));
+      ls.frustumCulled = false; metroGroup.add(ls);
+    }
     metroGroup.userData.count = { boxes: boxes.length, cyls: cyls.length, trees: trees.length, verts: nx * nz };
 
     // 3) 강 수심 지도 (물 셰이더용, 7 km 사방)
@@ -7164,6 +7379,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         if (p.speed <= WATER.maxSpd && bFwd.y > -WATER.maxDive && bUp.y > 0.9) touchDown();
         else crash(p.speed > WATER.maxSpd ? '너무 빠르게 착수했습니다!' : '너무 가파르게 착수했습니다!');
       } else if (p.pos.y < solidAt(p.pos.x, p.pos.z) + 2) crash(sp.tilt ? '프롭로터가 땅에 부딪혔습니다! · 착륙은 헬기 모드로' : undefined);
+      else if (mapId === 'metro' && metHit(p.pos.x, p.pos.y, p.pos.z)) crash('다리에 부딪혔습니다!');
     }
 
     if (((((attackOn && !foesOn) || (fireOn && fireLive > 0)) && !landPh) || ((rescueOn || drillOn) && landPh !== 2)) && state === 'fly' && finishPending <= 0 && !p.preTO) courseT += dt;
@@ -8339,7 +8555,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     else if (mission) flash(mission.name, false, 1.8);
     else if (mapId === 'metro') {
       flash('강변 도시 · 구역 끝에 닿으면 자동으로 되돌아갑니다', false, 2.4);
-      hint('metro', '🏙 강을 따라 날며 도시를 둘러보세요 · 넓은 강 위에는 <b>물 위로 내려앉을</b> 수도 있습니다', true);
+      hint('metro', '🏙 강을 따라 날며 도시를 둘러보세요 · 다리 6개는 <b>상판 밑으로 빠져나갈</b> 수 있고, 강 위에는 <b>물 위로 내려앉을</b> 수도 있습니다', true);
     }
     else if (mapId === 'endless') {
       flash(foesOn ? '무한 비행 · 적이 무작위로 나타납니다' : '무한 비행 · 날아가는 쪽으로 섬이 계속 이어집니다', false, 2.4);
@@ -8447,7 +8663,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     desc: '끝없이 이어지는 섬과 바다 위를 자유롭게 납니다. 어느 쪽으로 날아가도 앞쪽에 새 지형이 계속 만들어집니다.' };
   $('endlessBtn').addEventListener('click', () => openBrief(ENDLESS));
   const METRO = { id: 'metro', name: '강변 도시', map: 'metro', type: 'free', free: true, craft: 'trainer',
-    desc: '넓은 강이 도시 한가운데를 굽이쳐 흐르고, 양쪽 강변에 빌딩숲이 펼쳐집니다. 경비행기로 자유롭게 둘러보세요. 구역 끝에 닿으면 자동으로 되돌아갑니다.' };
+    desc: '강이 도시 한가운데를 굽이쳐 흐르고, 양쪽 강변에 빌딩숲이 펼쳐집니다. 다리 6개 · 460 m 랜드마크 타워 · 스타디움 · 옥상 헬리패드를 경비행기로 둘러보세요. 구역 끝에 닿으면 자동으로 되돌아갑니다.' };
   $('metroBtn').addEventListener('click', () => openBrief(METRO));
 
   // ---------- 미션 화면 ----------
@@ -9231,6 +9447,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     if (mapId === 'endless') {
       updateEndless(camera.position);
     }
+    if (mapId === 'metro') metUpdate(dt);
     if (msgT > 0) { msgT -= dt; if (msgT <= 0) $('msg').textContent = ''; }
     updateHint(dt);
     updateHUD(dt);
