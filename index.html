@@ -2386,6 +2386,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   const metLots = new Map();   // "i,j" 블록 → 빌딩 바닥(사각형 또는 원)과 옥상 높이 (충돌용)
   let MET_ST = null;          // 스타디움 { x, z, ax, az }
   const metBr = [];           // 다리 충돌: 상판 · 기둥 · 주탑 상자 · 케이블 면
+  const metSolid = [];        // 공중에 뜬 덩어리 (관문 빌딩 윗부분): 높이 지도로는 아래 빈 공간을 나타낼 수 없어 따로 판정
   const metBlink = [];        // 깜빡이는 항공등
   function metTop(x, z) {
     let t = Math.max(metH(x, z), 0);
@@ -2400,7 +2401,9 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     return t;
   }
   // 다리에 부딪혔는지 (상판 위아래 · 기둥 · 주탑 · 케이블이 늘어선 면). 상판 아래 빈 공간은 지나갈 수 있음
+  let hitM = false;
   function metHit(x, y, z) {
+    for (const q of metSolid) if (x > q.x0 - 1 && x < q.x1 + 1 && z > q.z0 - 1 && z < q.z1 + 1 && y > q.y0 - 2 && y < q.y1 + 2) return 'b';   // 'b' = 건물
     for (const b of metBr) {
       if (Math.abs(z - b.z) > 32 || x < b.xw - 25 || x > b.xe + 25) continue;
       if (x >= b.xw && x <= b.xe && Math.abs(z - b.z) < b.W / 2 + 0.8) { const yd = b.deckY(x); if (y < yd + 2.6 && y > yd - b.TH - 2) return true; }
@@ -2423,6 +2426,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       metNightK = k;
       for (const [m, hex] of N.mats) m.emissive.set(hex).multiplyScalar(k);
       for (const p2 of N.pts) { p2.visible = k > 0.01; p2.material.opacity = k; }
+      if (N.ads) for (const m of N.ads) m.emissiveIntensity = 0.25 + 0.8 * k;
       for (const l of N.lit) l.visible = k > 0.3;
     }
     dt = Math.min(dt, 0.1);
@@ -2535,6 +2539,31 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     const stz = 13.5 * PT;
     MET_ST = { x: Math.round((metRc(stz) - (metHw(stz) + 340) * kOf(stz)) / PT) * PT, z: stz, ax: 92, az: 122, lights: [] };
     const padCand = [];
+    // 관문 빌딩: 동쪽 강변, 동서로 뚫린 구멍(폭 94 m × 높이 150 m) 아래로 도로가 지나감. 두 다리 + 윗부분
+    const GT = { j: -15, lists: [[], []] }; GT.z = GT.j * PT;
+    GT.i = Math.round((metRc(GT.z) + (metHw(GT.z) + 250) * kOf(GT.z)) / PT - 0.5); GT.x = (GT.i + 0.5) * PT;
+    // 광고판: 벽에 붙은 가로 · 세로 간판, 낮은 빌딩 옥상의 간판 (밤엔 빛남)
+    const ads = [], adFrames = [];
+    const addAd = (mx, mz, w, d, h, seed, list, noRoof) => {
+      const r = k => hash(seed * 13 + k, 6151 + k * 7);
+      if (h < 18) return;
+      if (h < 70 && !noRoof && r(1) < 0.12) {                                     // 옥상 간판 (길 쪽을 향함)
+        const face = Math.floor(r(2) * 4), aw = Math.min((face < 2 ? d : w) * 0.7, 16), ah = aw * 0.45, y0 = L + h + 2;
+        const nx = [1, -1, 0, 0][face], nz = [0, 0, 1, -1][face];
+        const x = mx + nx * ((face < 2 ? w : d) * 0.25), z = mz + nz * ((face < 2 ? w : d) * 0.25);
+        ads.push({ x: x + nx * 0.35, y: y0 + ah / 2, z: z + nz * 0.35, w: aw, h: ah, ry: Math.atan2(nx, nz), v: false, dz: Math.floor(r(3) * 8) });
+        adFrames.push({ x, z, y: L + h, w: face < 2 ? 0.6 : aw, d: face < 2 ? aw : 0.6, h: 2 + ah });
+        list.push({ x0: x - (face < 2 ? 0.5 : aw / 2), x1: x + (face < 2 ? 0.5 : aw / 2), z0: z - (face < 2 ? aw / 2 : 0.5), z1: z + (face < 2 ? aw / 2 : 0.5), top: y0 + ah });
+        return;
+      }
+      if (r(4) > 0.34) return;
+      const face = Math.floor(r(5) * 4), fw = face < 2 ? d : w, vert = r(6) < 0.3;
+      const pw = vert ? Math.min(fw * 0.22, 9) : Math.min(fw * 0.7, 30), ph = vert ? pw * 2.6 : pw * (0.42 + r(7) * 0.2);
+      if (ph > h - 10 || pw < 4) return;
+      const yc = L + (r(8) < 0.4 && h > 60 ? h - ph / 2 - 4 : 8 + ph / 2 + r(9) * Math.max(0, Math.min(h, 70) - ph - 12));
+      const nx = [1, -1, 0, 0][face], nz = [0, 0, 1, -1][face];
+      ads.push({ x: mx + nx * (w / 2 + 0.35), y: yc, z: mz + nz * (d / 2 + 0.35), w: pw, h: ph, ry: Math.atan2(nx, nz), v: vert, dz: Math.floor(r(10) * (vert ? 4 : 8)) });
+    };
     for (let i = -R; i < R; i++) for (let j = -R; j < R; j++) {
       const cx = (i + 0.5) * PT, cz = (j + 0.5) * PT, r = Math.hypot(cx, cz);
       if (r > MET.R) continue;
@@ -2542,6 +2571,11 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         const mid = i === TW.i && j === TW.j;
         boxes.push({ x: cx, z: cz, w: inner - 2, d: inner - 2, y: L, h: 0.4, color: mid ? 0xb9b5aa : 0x5d8f4a });
         if (!mid) for (let t = 0; t < 10; t++) trees.push([i * PT + 22 + hash(i * 7 + t, j * 3) * (inner - 14), L, j * PT + 22 + hash(j * 7 + t, i * 3 + 1) * (inner - 14), 0.8 + hash(t, i + j) * 0.5]);
+        continue;
+      }
+      if (i === GT.i && (j === GT.j - 1 || j === GT.j)) {                 // 관문 빌딩 광장 (두 블록)
+        boxes.push({ x: cx, z: cz, w: inner - 2, d: inner - 2, y: L, h: 0.3, color: 0xb9b5aa });
+        metLots.set(i + ',' + j, GT.lists[j === GT.j ? 1 : 0]);
         continue;
       }
       if (Math.abs(cx - MET_ST.x) < PT && Math.abs(cz - MET_ST.z) < PT * 1.5) {   // 스타디움 광장
@@ -2592,6 +2626,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
           cyls.push({ x: mx, z: mz, r: rr * 0.7, y: L + h, h: h * 0.06, color });
           list.push({ r: rr, x: mx, z: mz, top: L + h }, { r: rr * 0.7, x: mx, z: mz, top: L + h * 1.06 });
         } else if (h > 120 && kind < 0.7) {                             // 계단식 (아래가 넓고 위로 갈수록 좁아짐)
+          addAd(mx, mz, w, d, Math.min(h * 0.55, 69), i * 977 + j * 131 + n, list, true);
           const tiers = [[1, 0.55], [0.78, 0.85], [0.55, 1]];
           let y0 = 0;
           for (const [f, top] of tiers) {
@@ -2604,6 +2639,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         } else {
           boxes.push({ x: mx, z: mz, w, d, y: L, h, color });
           list.push({ x0, x1, z0, z1, top: L + h });
+          addAd(mx, mz, w, d, h, i * 977 + j * 131 + n, list);
           if (tall) {                                                   // 높은 빌딩은 옥상에 좁은 층 하나 더
             const cw = w * 0.6, cd = d * 0.6, ch = h * 0.1;
             boxes.push({ x: mx, z: mz, w: cw, d: cd, y: L + h, h: ch, color });
@@ -2621,6 +2657,19 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       const zz = z + (hash(z | 0, ss) - 0.5) * 6, k = Math.sqrt(1 + metRd(zz) ** 2);
       const x = metRc(zz) + side * (metHw(zz) + ss) * k;
       trees.push([x, 1.6, zz, 0.8 + hash(ss, z | 0) * 0.5]);
+    }
+    // 관문 빌딩: 다리 2개(폭 38 m) + 위 덩어리(높이 150~196 m), 깊이 34 m. 다리 · 위는 창문 셰이더 상자
+    {
+      const D = 34, Wt = 170, legW = 38, top = 196, gap = 150, gcol = 0x5a7c98, x0 = GT.x - D / 2, x1 = GT.x + D / 2;
+      for (const sd of [-1, 1]) {
+        const zc = GT.z + sd * (Wt / 2 - legW / 2);
+        boxes.push({ x: GT.x, z: zc, w: D, d: legW, y: L, h: top, color: gcol });
+        GT.lists[sd > 0 ? 1 : 0].push({ x0, x1, z0: zc - legW / 2, z1: zc + legW / 2, top: L + top });
+      }
+      boxes.push({ x: GT.x, z: GT.z, w: D, d: Wt - 2 * legW + 0.2, y: L + gap, h: top - gap, color: gcol });
+      boxes.push({ x: GT.x, z: GT.z, w: D * 0.7, d: Wt * 0.7, y: L + top, h: 3, color: 0x9aa4ac });   // 옥상 테두리
+      metSolid.push({ x0, x1, z0: GT.z - Wt / 2, z1: GT.z + Wt / 2, y0: L + gap, y1: L + top + 3 });
+      MET.gate = { x: GT.x, z: GT.z, w: Wt - 2 * legW, h: gap, x0, x1, Wt, legW, top, gap };
     }
     const geo = new THREE.BoxGeometry(1, 1, 1); geo.translate(0, 0.5, 0);
     const cgeo = new THREE.CylinderGeometry(1, 1, 1, 20); cgeo.translate(0, 0.5, 0);
@@ -2653,6 +2702,52 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     const lampP = [], lampC = [], lcol = new THREE.Color();
     const lamp = (x, y, z, hex) => { lcol.set(hex); lampP.push(x, y, z); lampC.push(lcol.r, lcol.g, lcol.b); };
     const night = MET.night = { mats: [], lit: [], pts: [] };
+    {  // 관문 빌딩 밤 조명: 구멍 둘레 · 윗부분 띠
+      const G = MET.gate, zi = G.Wt / 2 - G.legW;
+      for (const sx of [G.x0 - 0.5, G.x1 + 0.5]) {
+        for (let z = -zi; z <= zi; z += 6) { lamp(sx, L + G.gap - 0.6, G.z + z, 0xbfe6ff); lamp(sx, L + G.top - 3, G.z + z * (G.Wt / 2) / zi, 0xffffff); }
+        for (let y = 4; y < G.gap; y += 6) for (const sz of [-1, 1]) lamp(sx, L + y, G.z + sz * zi, 0xbfe6ff);
+      }
+    }
+    // 광고판 메시: 디자인마다 캔버스 하나 (단순한 색 바탕 + 로고 원 + 글자 막대), 낮엔 은은하게 · 밤엔 밝게
+    {
+      const AC = ['#e8352c', '#ffcc1a', '#18b4e8', '#e83aa8', '#2fc26a', '#ff8a1a', '#3a5ae8', '#f4f4f0'];
+      const FG = ['#ffffff', '#1a1a1a', '#ffffff', '#ffffff', '#ffffff', '#1a1a1a', '#ffe14a', '#e8352c'];
+      const mk = (k, vert) => {
+        const cv = document.createElement('canvas'); cv.width = vert ? 64 : 128; cv.height = vert ? 160 : 64;
+        const g = cv.getContext('2d'), W = cv.width, H = cv.height, r = n => hash(k * 31 + n, vert ? 977 : 311);
+        g.fillStyle = AC[k]; g.fillRect(0, 0, W, H);
+        g.fillStyle = FG[k];
+        if (vert) {
+          g.beginPath(); g.arc(W / 2, 30, 20, 0, Math.PI * 2); g.fill();
+          for (let n = 0; n < 4; n++) g.fillRect(14, 64 + n * 22, W - 28 - r(n) * 16, 12);
+        } else {
+          const shape = k % 3;
+          if (shape === 0) { g.beginPath(); g.arc(30, 32, 20, 0, Math.PI * 2); g.fill(); }
+          else if (shape === 1) { g.beginPath(); g.moveTo(12, 52); g.lineTo(30, 12); g.lineTo(48, 52); g.fill(); }
+          else g.fillRect(12, 12, 38, 40);
+          g.fillRect(60, 16, 56 - r(1) * 14, 13); g.fillRect(60, 36, 40 - r(2) * 12, 9);
+        }
+        g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 4; g.strokeRect(2, 2, W - 4, H - 4);
+        const t = new THREE.CanvasTexture(cv); t.anisotropy = 4;
+        return new THREE.MeshLambertMaterial({ map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.25 });
+      };
+      night.ads = [];
+      const pg = new THREE.PlaneGeometry(1, 1), e3 = new THREE.Euler();
+      for (const vert of [false, true]) for (let k = 0; k < (vert ? 4 : 8); k++) {
+        const list = ads.filter(a => a.v === vert && a.dz === k);
+        if (!list.length) continue;
+        const mtl = mk(vert ? k * 2 : k, vert); night.ads.push(mtl);
+        const im = new THREE.InstancedMesh(pg, mtl, list.length);
+        list.forEach((a, n) => { qq.setFromEuler(e3.set(0, a.ry, 0)); sc.set(a.w, a.h, 1); m4.compose(new V3(a.x, a.y, a.z), qq, sc); im.setMatrixAt(n, m4); });
+        qq.identity();
+        im.frustumCulled = false; metroGroup.add(im);
+      }
+      const fm = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0x3a3c40 }), Math.max(1, adFrames.length));
+      adFrames.forEach((b, n) => { sc.set(b.w, b.h, b.d); m4.compose(new V3(b.x, b.y, b.z), qq, sc); fm.setMatrixAt(n, m4); });
+      fm.count = adFrames.length; fm.castShadow = true; fm.frustumCulled = false; metroGroup.add(fm);
+      MET.adCount = ads.length;
+    }
     // 4) 랜드마크 타워 (높이 460 m): 받침 → 가는 기둥 → 전망대(유리) → 위 전망층 → 안테나 · 꼭대기 항공등
     {
       const lathe = (pts, col, emi = 0) => {
@@ -4357,7 +4452,6 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   // ---------- 기체 강화 · 도색 ----------
   // 기체별 강화: 기체마다 모은 별 전부를 쓸 수 있음(기체끼리 별을 나눠 쓰지 않음). 기체 특성에 맞는 항목만
   const UPG_DEF = {
-    speed:    { name: '최고 속도',   desc: '기본 · 부스트 속도 +2.5%' },
     turn:     { name: '조종성',      desc: '선회 · 피치 속도 +5%' },
     boost:    { name: '부스트',      desc: '소모 −11%, 충전 +9%' },
     armor:    { name: '내구도',      desc: '받는 피해 −6%' },
@@ -4369,10 +4463,11 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     scoop:    { name: '급수 속도',   desc: '물 퍼 담는 속도 +12%', max: 3 },
     cabin:    { name: '탑승 인원',   desc: '정원 +2명' },
   };
-  const COMBAT_UPG = ['speed', 'turn', 'boost', 'armor', 'gun', 'mslCap', 'mslRange', 'flare'];
-  const CRAFT_UPG = { trainer: ['speed', 'turn', 'boost'], a10: COMBAT_UPG, ah64: COMBAT_UPG, cl415: ['speed', 'turn', 'boost', 'water', 'scoop'], v22: ['speed', 'turn', 'boost', 'cabin'], md500: ['speed', 'turn', 'boost'], glider: ['turn'] };
+  // 최고 속도 강화는 없앰 (기체마다 선회 반경이 달라져 코너링 감각이 바뀌는 문제). 예전에 쓴 별은 돌아옴
+  const COMBAT_UPG = ['turn', 'boost', 'armor', 'gun', 'mslCap', 'mslRange', 'flare'];
+  const CRAFT_UPG = { trainer: ['turn', 'boost'], a10: COMBAT_UPG, ah64: COMBAT_UPG, cl415: ['turn', 'boost', 'water', 'scoop'], v22: ['turn', 'boost', 'cabin'], md500: ['turn', 'boost'], glider: ['turn'] };
   // 5단계 항목: 1·2·4·5·6개 (합 18) · 3단계 항목: 2·4·6개 (합 12)
-  // 기체 하나 전부: 전투기 132 · 소방기 84 · V-22 72 · 경비행기 · MD 500 54 · 행글라이더 18 (별 최대 141개)
+  // 기체 하나 전부: 전투기 114 · 소방기 66 · V-22 54 · 경비행기 · MD 500 36 · 행글라이더 18 (별 최대 141개)
   const UPG_COSTS = { 5: [1, 2, 4, 5, 6], 3: [2, 4, 6] };
   const upgMax = id => UPG_DEF[id].max || 5;
   const upgCost = (id, lv) => UPG_COSTS[upgMax(id)][lv];
@@ -4380,10 +4475,14 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   const upg = {};
   for (const c in CRAFT_UPG) { upg[c] = {}; for (const id of CRAFT_UPG[c]) upg[c][id] = 0; }
   let upgNote = false;   // 예전(모든 기체 공통) 강화를 별로 돌려줬다는 안내
+  let spdRefund = false; // 없앤 최고 속도 강화의 별을 돌려줬다는 안내
   const saveUpg = () => { try { localStorage.setItem('islandHopperUpgC', JSON.stringify(upg)); } catch (_) {} applySpeedUpg(); };
   try {
     const raw = JSON.parse(localStorage.getItem('islandHopperUpgC') || 'null');
-    if (raw) { for (const c in upg) if (raw[c]) for (const id in upg[c]) if (typeof raw[c][id] === 'number') upg[c][id] = Math.max(0, Math.min(upgMax(id), raw[c][id] | 0)); }
+    if (raw) {
+      for (const c in upg) if (raw[c]) for (const id in upg[c]) if (typeof raw[c][id] === 'number') upg[c][id] = Math.max(0, Math.min(upgMax(id), raw[c][id] | 0));
+      if (Object.values(raw).some(o => o && o.speed > 0)) { spdRefund = true; localStorage.setItem('islandHopperUpgC', JSON.stringify(upg)); }
+    }
     else {
       const old = JSON.parse(localStorage.getItem('islandHopperUpgrades') || '{}');
       if (old && Object.values(old).some(v => v > 0)) upgNote = true;
@@ -4407,7 +4506,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   const cabCapV = () => 8 + 2 * ulv('cabin', 'v22');   // V-22 정원: 기본 8명, 단계마다 +2 (최대 18)
   const cabCap = () => craft === 'v22' ? cabCapV() : 999;
   function applySpeedUpg() {
-    const sc = (o, c) => { const m = 1 + 0.025 * ulv('speed', c); return Object.assign({}, o, { base: o.base * m, boost: o.boost * m }); };
+    const sc = o => Object.assign({}, o);   // 속도 강화 없음: 기본 성능 그대로
     for (const k in SPECS) SPECU[k] = sc(SPECS[k], k);
     V22HU = sc(V22H, 'v22');
   }
@@ -7510,7 +7609,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         if (p.speed <= WATER.maxSpd && bFwd.y > -WATER.maxDive && bUp.y > 0.9) touchDown();
         else crash(p.speed > WATER.maxSpd ? '너무 빠르게 착수했습니다!' : '너무 가파르게 착수했습니다!');
       } else if (p.pos.y < solidAt(p.pos.x, p.pos.z) + 2) crash(sp.tilt ? '프롭로터가 땅에 부딪혔습니다! · 착륙은 헬기 모드로' : undefined);
-      else if (mapId === 'metro' && metHit(p.pos.x, p.pos.y, p.pos.z)) crash('다리에 부딪혔습니다!');
+      else if (mapId === 'metro' && (hitM = metHit(p.pos.x, p.pos.y, p.pos.z))) crash(hitM === 'b' ? '건물에 부딪혔습니다!' : '다리에 부딪혔습니다!');
     }
 
     if (((((attackOn && !foesOn) || (fireOn && fireLive > 0)) && !landPh) || ((rescueOn || drillOn) && landPh !== 2)) && state === 'fly' && finishPending <= 0 && !p.preTO) courseT += dt;
@@ -8794,7 +8893,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     desc: '끝없이 이어지는 섬과 바다 위를 자유롭게 납니다. 어느 쪽으로 날아가도 앞쪽에 새 지형이 계속 만들어집니다.' };
   $('endlessBtn').addEventListener('click', () => openBrief(ENDLESS));
   const METRO = { id: 'metro', name: '강변 도시', map: 'metro', type: 'free', free: true, craft: 'trainer',
-    desc: '강이 도시 한가운데를 굽이쳐 흐르고, 양쪽 강변에 빌딩숲이 펼쳐집니다. 다리 6개 · 460 m 랜드마크 타워 · 스타디움 · 옥상 헬리패드를 경비행기로 둘러보세요. 구역 끝에 닿으면 자동으로 되돌아갑니다.' };
+    desc: '강이 도시 한가운데를 굽이쳐 흐르고, 양쪽 강변에 빌딩숲이 펼쳐집니다. 다리 6개 · 460 m 랜드마크 타워 · 가운데가 뚫린 관문 빌딩 · 스타디움 · 옥상 헬리패드를 경비행기로 둘러보세요. 구역 끝에 닿으면 자동으로 되돌아갑니다.' };
   $('metroBtn').addEventListener('click', () => openBrief(METRO));
 
   // ---------- 미션 화면 ----------
@@ -8894,7 +8993,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     $('ptsLeft').textContent = `★ ${left}`;
     const ul = $('upgList'); ul.textContent = '';
     const hd = document.createElement('small'); hd.style.cssText = 'opacity:.78;line-height:1.4';
-    hd.textContent = `${SPECS[hCraft].name} 전용 강화 · 기체마다 모은 별 전부를 쓸 수 있습니다` + (upgNote ? ' · 강화가 기체별로 바뀌어 예전 강화는 초기화했습니다' : '');
+    hd.textContent = `${SPECS[hCraft].name} 전용 강화 · 기체마다 모은 별 전부를 쓸 수 있습니다` + (upgNote ? ' · 강화가 기체별로 바뀌어 예전 강화는 초기화했습니다' : '') + (spdRefund ? ' · 최고 속도 강화를 없애고 거기 쓴 별을 돌려드렸습니다' : '');
     ul.append(hd);
     const U = upg[hCraft];
     for (const id of CRAFT_UPG[hCraft]) {
@@ -8906,7 +9005,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       const btn = row.querySelector('button');
       btn.dataset.fk = 'upg-' + id;
       if (lv >= mx) { btn.textContent = '최대'; btn.disabled = true; }
-      else { btn.textContent = `강화 ★${cost}`; btn.disabled = left < cost; btn.addEventListener('click', () => { U[id]++; upgNote = false; saveUpg(); renderHangar(); }); }
+      else { btn.textContent = `강화 ★${cost}`; btn.disabled = left < cost; btn.addEventListener('click', () => { U[id]++; upgNote = false; spdRefund = false; saveUpg(); renderHangar(); }); }
       ul.append(row);
     }
     if (Object.values(U).some(v => v > 0)) {
