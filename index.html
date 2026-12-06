@@ -128,6 +128,13 @@
   #hitMark.kill::before, #hitMark.kill::after { background: linear-gradient(#ff6b5a 0 32%, transparent 32% 68%, #ff6b5a 68%); width: 4px; margin-left: -2px; }
   #hint { position: fixed; left: 50%; bottom: calc(200px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); max-width: min(560px, 86vw); padding: 10px 16px; border-radius: 10px; background: rgba(10, 30, 50, .82); border: 2px solid var(--accent); font-size: 16px; font-weight: 700; line-height: 1.45; text-align: center; pointer-events: none; transition: opacity .25s; text-wrap: balance; }
   #hint small { display: block; font-size: 11px; letter-spacing: .14em; color: var(--accent); margin-bottom: 2px; }
+  #tut { position: fixed; left: 50%; bottom: calc(150px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); min-width: min(360px, 80vw); max-width: min(560px, 90vw); padding: 10px 18px 12px; border-radius: 12px; background: rgba(10, 30, 50, .86); border: 2px solid var(--accent); text-align: center; pointer-events: none; display: flex; flex-direction: column; gap: 4px; }
+  #tut small { font-size: 12px; letter-spacing: .08em; opacity: .75; }
+  #tut b { font-size: 21px; }
+  #tut span { font-size: 17px; font-weight: 700; }
+  #tut em { font-style: normal; font-size: 15px; color: #9fe6ff; min-height: 1.3em; }
+  #tut em.ok { color: #6dff9a; } #tut em.warn { color: var(--warn); }
+  #tut kbd { font: inherit; background: rgba(255,255,255,.2); border-radius: 5px; padding: 0 7px; margin: 0 1px; }
   #hint kbd { font: inherit; background: rgba(255,255,255,.16); border-radius: 4px; padding: 0 5px; }
   .bStars { display: grid; gap: 4px; margin: -6px 0 18px; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.07); font-size: 14px; text-align: left; }
   .bStars b { color: var(--accent); letter-spacing: .04em; display: inline-block; min-width: 3.4em; }
@@ -284,6 +291,8 @@
     .tbtn { width: 62px; height: 62px; font-size: 20px; }
     #msg { top: max(24%, 96px); font-size: clamp(20px, 5vw, 32px); }
     #hint { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); max-width: 44vw; font-size: 13px; padding: 7px 10px; }
+    #tut { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); min-width: 0; max-width: 46vw; padding: 6px 10px 8px; gap: 2px; }
+    #tut b { font-size: 16px; } #tut span { font-size: 13px; } #tut em { font-size: 12px; }
     #dmgDir i { left: -70px; width: 140px; height: 40px; top: -20px; border-top-width: 7px; }
   }
   @media (pointer: coarse) and (max-width: 380px) {
@@ -337,6 +346,7 @@
 <div id="hurt"></div>
 <div id="dmgDir"><i></i></div>
 <div id="hint" role="status" hidden></div>
+<div id="tut" role="status" hidden><small id="tutN"></small><b id="tutT"></b><span id="tutK"></span><em id="tutS"></em></div>
 
 <div id="stickZone" aria-label="조종 스틱: 왼쪽 아래 아무 곳이나 누르고 끌기">
   <div id="stickBase"><div id="stickKnob"></div></div>
@@ -3637,7 +3647,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     { id: 'i1', ch: '비행 면허', map: 'island', type: 'rings', craft: 'trainer', waterStart: true, name: '면허 1 · 기초 비행', desc: '물 위에서 이륙해 곧게 날며 링 몇 개를 지난 뒤, 큰 링을 따라 섬 위를 완만하게 돌며 납니다.', pts: () => lic1Course(), startRun: true, R: 20, loop: false },
     { id: 'i3', ch: '비행 면허', map: 'island', type: 'rings', craft: 'trainer', land: true, name: '면허 2 · 섬 일주', desc: '링 12개로 섬을 한 바퀴 돈 뒤, 부표 구역에 물 위로 내려앉습니다. 통과하면 A-10이 열립니다.', pts: () => ringPos.island, R: 14, loop: true },
     // 헬기 면허 (MD 500 고정): 과제를 차례로 — 호버링 · 착륙 · 재출발 · 통과 지점. 처음부터 열림
-    { id: 'hl1', ch: '헬기 면허', branch: 'heli', map: 'island', type: 'drill', craft: 'md500', name: '헬기 면허 1 · 이착륙과 호버링', desc: '헬리패드에서 떠올라 정해진 높이에서 호버링하고, 옆으로 평행이동한 뒤 활주로 끝에 내려앉았다가 다시 떠올라 헬리패드로 돌아옵니다.', drill: 'basic', nSteps: 6, t2: 170, t3: 110 },
+    { id: 'hl1', ch: '헬기 면허', branch: 'heli', map: 'island', type: 'drill', craft: 'md500', name: '헬기 면허 1 · 조작 익히기', desc: '헬기 조작을 한 가지씩 차례로 익히는 연습입니다. 이륙 → 높이 맞추기 → 제자리 회전 → 앞으로 · 옆으로 이동 → 착륙 → 전진 비행 → 다시 멈춰 헬리패드에 착륙. 화면 아래 안내만 따라 하면 됩니다.', drill: 'tut', nSteps: 10, t2: 260, t3: 170 },
     { id: 'hl2', ch: '헬기 면허', branch: 'heli', map: 'island', type: 'drill', craft: 'md500', name: '헬기 면허 2 · 산악 착륙과 저공 호버링', desc: '통과 지점을 따라 낮게 날아 언덕 위 착륙장에 내리고, 재출발해 바다 위에 낮게 떠 있다가 헬리패드로 돌아옵니다.', drill: 'mount', nSteps: 7, t2: 300, t3: 200 },
     // 산불 진화: 면허 2를 통과하면 따로 열리는 갈래 (branch). 소방 수상기 고정
     { id: 'f1', ch: '산불 진화', branch: 'fire', map: 'island', type: 'fire', craft: 'cl415', waterStart: true, name: '산불 1 · 첫 출동', desc: '섬 동쪽 숲 두 곳에 불이 났습니다. 바다를 달리며 물을 퍼 담고, 불 위로 낮게 지나며 쏟아부으세요.', fires: { n: 2, sector: 90 }, t2: 240, t3: 150 },
@@ -5069,6 +5079,8 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   }
   function clearHints() { hintQ = []; hintCur = null; hintGap = 0; $('hint').hidden = true; }
   function updateHint(dt) {
+    const tv = !(tutOn() && drillSteps[drillIdx] && (state === 'fly' || state === 'crash'));   // 연습 카드: 비행 중에만
+    if ($('tut').hidden !== tv) $('tut').hidden = tv;
     const el = $('hint');
     if (state !== 'fly' && state !== 'crash') { if (!el.hidden) el.hidden = true; return; }
     if (hintCur) {
@@ -5098,6 +5110,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         'V-22: <kbd>전환</kbd> 버튼으로 <b>나셀 전환</b> · 세우면(90°) 헬기 모드 = 느리지만 호버링 · 수직 착륙, 눕히면(0°) 비행기 모드 = 빠름 · 왼쪽 아래 <b>나셀</b> 게이지'), true);
       hint('v22Conv', '나셀은 속도에 맞춰야 돌아갑니다 · 세울 때는 감속하며, 눕힐 때는 가속하며 · 비행기 모드로는 착륙할 수 없습니다 (로터가 땅에 닿음)');
     }
+    if (m.drill === 'tut') return;   // 단계별 연습: 안내는 화면 아래 카드로만
     if (spec().heli || craft === 'v22') hint('heli2', kb('헬기: 전진 비행은 <kbd>↑</kbd><kbd>↓</kbd> 상승 · 하강, <kbd>←</kbd><kbd>→</kbd> 선회 · <kbd>C</kbd> <b>호버링</b> 켜기 · 끄기<br>호버링 중엔 두 손 조종: <kbd>W</kbd><kbd>S</kbd> 상승 · 하강, <kbd>A</kbd><kbd>D</kbd> 제자리 회전, 방향키 <kbd>↑</kbd><kbd>↓</kbd> 전진 · 후진, <kbd>←</kbd><kbd>→</kbd> 옆으로 평행이동 · <b>천천히 내려가 땅에 닿으면 착륙</b>' + (craft === 'ah64' ? ' · 호버링 중엔 <b>기관포가 기수 앞 ±60° 표적을 스스로 겨눕니다</b>' : ''),
       '헬기: 전진 비행은 스틱 하나로 · <kbd>호버</kbd> 버튼으로 <b>호버링</b> 켜기 · 끄기<br>호버링 중엔 두 손 조종: 왼쪽 스틱 = 상승 · 하강 / 제자리 회전, ' + (touchMode === 'tilt' ? '폰 기울이기' : '오른쪽 아래에 나타나는 스틱') + ' = 전후진 / 옆으로 평행이동 · <b>천천히 내려가 땅에 닿으면 착륙</b>' + (craft === 'ah64' ? ' · 호버링 중엔 <b>기관포가 기수 앞 ±60° 표적을 스스로 겨눕니다</b> (스틱을 놓아도 제자리에 멈춰 있으니 오른손으로 사격)' : '')), true);
     if (m.type === 'drill') { hint('drill', '화면 가운데 <b>과제</b>를 차례로 · <b>파란 띠</b> = 호버링 높이 구간(들어가면 초록), <b>노란 원</b> = 착륙 지점, <b>노란 고리</b> = 통과 지점 · 화살표가 다음 과제를 가리킵니다', true); return; }
@@ -6104,7 +6117,25 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     const S = [];
     const hv = (v, lo, hi, hold, msg) => S.push({ k: 'hover', x: v.x, z: v.z, r: 12, lo, hi, hold, msg });
     const ld = (v, msg, r = 10) => S.push({ k: 'land', x: v.x, z: v.z, r, msg });
-    if (kind === 'basic') {
+    if (kind === 'tut') {   // 단계별 연습: 한 단계에 조작 하나씩
+      const K = (d, t) => kb(d, t);
+      const mv = touchMode === 'tilt' ? '폰 기울이기' : '오른쪽 스틱';
+      const fwd = afPos(AF.padU, 0);                                   // 헬리패드 정면, 활주로 가운데
+      const hx = fwd.x - padPos.x, hz = fwd.z - padPos.z, hl = Math.hypot(hx, hz), fy = Math.atan2(hx, hz);
+      const rs = (-Math.cos(fy)) * AF.ux + Math.sin(fy) * AF.uz > 0 ? 1 : -1;   // 활주로 방향 중 헬기 오른쪽
+      const side = afPos(AF.padU + rs * 55, 0), gate = afPos(AF.padU - rs * 160, 0);
+      S.push({ k: 'up', lo: 6, t: '이륙', key: K('<kbd>W</kbd> 를 누르고 있으면 떠오릅니다', '왼쪽 스틱을 <b>위로</b> 밀면 떠오릅니다'), msg: '이륙' });
+      S.push({ k: 'hover', here: true, r: 16, lo: 18, hi: 28, hold: 2, t: '높이 맞추기', key: K('<kbd>W</kbd> 올라가기 · <kbd>S</kbd> 내려가기', '왼쪽 스틱 <b>위 · 아래</b>'), goal: '파란 띠 안(18~28 m)에서 2초 멈추기', msg: '높이 맞추기' });
+      S.push({ k: 'yaw', x: fwd.x, z: fwd.z, r: 9, tx: fwd.x, tz: fwd.z, t: '제자리 회전', key: K('<kbd>A</kbd> <kbd>D</kbd> 로 기수를 돌립니다', '왼쪽 스틱 <b>좌 · 우</b>'), goal: '활주로 위 노란 원 쪽을 바라보기', msg: '회전' });
+      S.push({ k: 'hover', x: fwd.x, z: fwd.z, r: 9, lo: 8, hi: 40, hold: 1.5, t: '앞으로 · 뒤로', key: K('방향키 <kbd>↑</kbd> 앞으로 · <kbd>↓</kbd> 뒤로', `${mv} <b>위 · 아래</b>`), goal: '노란 원 위에서 멈추기', msg: '앞으로 이동' });
+      S.push({ k: 'slide', x: side.x, z: side.z, r: 9, lo: 8, hi: 40, hold: 1.5, t: '옆으로 이동', key: K('방향키 <kbd>←</kbd> <kbd>→</kbd> 옆으로 미끄러지듯', `${mv} <b>좌 · 우</b>`), goal: '기수는 그대로 · 옆의 노란 원 위에서 멈추기', msg: '옆으로 이동' });
+      S.push({ k: 'land', x: side.x, z: side.z, r: 10, t: '착륙', key: K('<kbd>S</kbd> 를 누르고 있으면 천천히 내려갑니다', '왼쪽 스틱을 <b>아래로</b>'), goal: '노란 원 안에 내려앉기', msg: '착륙' });
+      S.push({ k: 'up', lo: 15, t: '다시 이륙', key: K('<kbd>W</kbd> 로 다시 떠오르기', '왼쪽 스틱을 <b>위로</b>'), goal: '15 m 위까지', msg: '재이륙' });
+      S.push({ k: 'gate', x: gate.x, z: gate.z, y: AF.y + 30, r: 12, t: '전진 비행', key: K('<kbd>C</kbd> 로 호버링을 끄면 앞으로 날아갑니다 · <kbd>←</kbd><kbd>→</kbd> 선회 · <kbd>↑</kbd><kbd>↓</kbd> 상승 · 하강', '<kbd>호버</kbd> 버튼을 끄면 앞으로 날아갑니다 · 스틱으로 선회'), goal: '노란 고리 통과 (화살표 방향)', msg: '전진 비행' });
+      S.push({ k: 'hovOn', x: padPos.x, z: padPos.z, r: 45, t: '다시 멈추기', key: K('<kbd>C</kbd> 를 누르면 그 자리에 멈춥니다 (호버링)', '<kbd>호버</kbd> 버튼을 누르면 그 자리에 멈춥니다'), goal: '헬리패드 근처로 돌아와 멈추기', msg: '호버링' });
+      S.push({ k: 'land', x: padPos.x, z: padPos.z, r: 8, t: '헬리패드 착륙', key: K('방향키로 위치를 맞추고 <kbd>S</kbd> 로 내려가기', `${mv}로 위치를 맞추고 왼쪽 스틱을 <b>아래로</b>`), goal: '헬리패드(노란 원)에 내려앉기', msg: '헬리패드 착륙' });
+      void hl;
+    } else if (kind === 'basic') {
       hv(padPos, 8, 20, 3, '헬리패드 위 8~20 m에서 3초 호버링');
       hv(afPos(140, 0), 15, 35, 3, '활주로 위로 옮겨 15~35 m에서 3초 호버링');
       S.push({ k: 'slide', r: 10, lo: 10, hi: 40, hold: 2, dist: 60, msg: '기수는 그대로 · 오른쪽으로 평행이동해 다음 원에서 2초 호버링' });
@@ -6128,6 +6159,8 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       ld(padPos, '헬리패드로 돌아와 착륙', 8);
     }
     S.forEach(q => { q.gy = q.k === 'gate' || q.x === undefined ? 0 : Math.max(0, solidAt(q.x, q.z)); });
+    const gs = S.find(q => q.k === 'gate');
+    if (gs && kind === 'tut') gs.y = Math.max(gs.y, groundAt(gs.x, gs.z) + 25);
     return S;
   }
   function drillSetup(m) {
@@ -6135,11 +6168,80 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     drillSteps.push(...drillStepsFor(m.drill));
     drillIdx = 0; drillHold = 0; drillShow();
   }
-  function drillClear() { drillSteps.length = 0; drillIdx = 0; drillHold = 0; drillBand.visible = drillRing.visible = drillGate.visible = false; }
+  // ---------- 단계별 연습 (헬기 면허 1): 화면 아래 카드에 단계 · 조작 · 지금 상태 ----------
+  const tutOn = () => drillOn && mission && mission.drill === 'tut';
+  let tutSay = '', tutCls = '';
+  function tutCard() {
+    const el = $('tut'), S = drillSteps[drillIdx];
+    if (!tutOn() || !S) { el.hidden = true; return; }
+    el.hidden = false;
+    $('tutN').textContent = `${drillIdx + 1} / ${drillSteps.length} 단계`;
+    $('tutT').textContent = S.t;
+    $('tutK').innerHTML = S.key;
+    tutSay = S.goal || ''; tutCls = ''; $('tutS').textContent = tutSay; $('tutS').className = '';
+  }
+  function tutSet(text, cls = '') { if (text !== tutSay || cls !== tutCls) { tutSay = text; tutCls = cls; $('tutS').textContent = text; $('tutS').className = cls; } }
+  function updateTut(dt) {
+    const S = drillSteps[drillIdx];
+    if (!S) return;
+    if (S.k === 'hover' || S.k === 'slide') drillBand.material.opacity = 0.16 + 0.06 * Math.sin(performance.now() * 0.005);
+    if (state !== 'fly') return;
+    const gy = Math.max(0, solidAt(p.pos.x, p.pos.z)), agl = Math.max(0, p.pos.y - GEAR[craft] - (S.gy !== undefined && S.x !== undefined ? S.gy : gy));
+    const d = S.x !== undefined ? Math.hypot(S.x - p.pos.x, S.z - p.pos.z) : 0;
+    if (S.k === 'up') {
+      if (!p.ground && agl >= S.lo) { drillNext(); return; }
+      tutSet(p.ground ? (S.goal || '') : `지금 ${Math.round(agl)} m · ${S.lo} m까지`);
+      return;
+    }
+    if (S.k === 'yaw') {
+      const want = Math.atan2(S.tx - p.pos.x, S.tz - p.pos.z), off = Math.abs(Math.atan2(Math.sin(want - p.yaw), Math.cos(want - p.yaw))) * 180 / Math.PI;
+      if (off < 12) { drillHold += dt; tutSet('좋아요, 그대로!', 'ok'); if (drillHold > 0.7) drillNext(); }
+      else { drillHold = 0; tutSet(`${S.goal} · ${Math.round(off)}° 남음`); }
+      return;
+    }
+    if (S.k === 'gate') {
+      if (Math.hypot(d, S.y - p.pos.y) < S.r + 1) { drillNext(); return; }
+      tutSet(p.hover ? kb('먼저 C 로 호버링을 끄세요', '먼저 호버 버튼을 끄세요') : `고리까지 ${Math.round(Math.hypot(d, S.y - p.pos.y))} m`, p.hover ? 'warn' : '');
+      return;
+    }
+    if (S.k === 'hovOn') {
+      if (p.hover && d < S.r) { drillNext(); return; }
+      tutSet(d < S.r ? kb('지금 C 를 눌러 멈추세요!', '지금 호버 버튼을 누르세요!') : `헬리패드까지 ${Math.round(d)} m · 돌아오세요`, d < S.r ? 'ok' : '');
+      return;
+    }
+    if (S.k === 'land') {
+      if (p.ground && d < S.r + 2) { drillHold += dt; tutSet('착륙 확인 중…', 'ok'); if (drillHold > 1.2) drillNext(); return; }
+      drillHold = 0;
+      if (p.ground) tutSet(kb('원 밖입니다 · W 로 살짝 떠서 옮기세요', '원 밖입니다 · 살짝 떠서 옮기세요'), 'warn');
+      else if (!p.hover) tutSet(kb('C 로 먼저 멈추세요', '호버 버튼으로 먼저 멈추세요'), 'warn');
+      else if (d > S.r) tutSet(`원까지 ${Math.round(d)} m · ${kb('방향키로 옮기기', '스틱으로 옮기기')}`);
+      else tutSet(`원 위 · 높이 ${Math.round(agl)} m · 천천히 내려가세요`, 'ok');
+      return;
+    }
+    // hover · slide: 원 안 · 높이 띠 안 · 멈춤
+    const turned = S.k === 'slide' && Math.abs(Math.atan2(Math.sin(p.yaw - S.yaw0), Math.cos(p.yaw - S.yaw0))) > 0.45;
+    const inR = d < S.r, inH = agl >= S.lo && agl <= S.hi, slow = p.speed < 4;
+    const inside = !p.ground && inR && inH && !turned;
+    drillBand.material.color.set(inside ? (slow ? 0x5dff8a : 0xffe066) : 0x5fd4ff);
+    if (inside && slow) {
+      drillHold += dt;
+      tutSet(`그대로 유지 · ${Math.min(S.hold, drillHold).toFixed(1)} / ${S.hold}초`, 'ok');
+      if (drillHold >= S.hold) drillNext();
+      return;
+    }
+    drillHold = Math.max(0, drillHold - dt * 2);
+    tutSet(p.ground ? kb('W 로 떠오르세요', '왼쪽 스틱을 위로') : turned ? kb('기수는 돌리지 마세요 (A D 대신 ← →)', '기수는 돌리지 마세요 (오른쪽 스틱 좌우로)')
+      : !p.hover ? kb('C 로 호버링을 켜세요', '호버 버튼을 켜세요') : !inR ? `원까지 ${Math.round(d)} m` : agl < S.lo ? `지금 ${Math.round(agl)} m · 조금 더 위로 (${S.lo}~${S.hi} m)` : agl > S.hi ? `지금 ${Math.round(agl)} m · 조금 더 아래로 (${S.lo}~${S.hi} m)` : '멈추세요 · 스틱에서 손을 떼면 멈춥니다',
+      turned ? 'warn' : '');
+  }
+  function drillClear() { $('tut').hidden = true; drillSteps.length = 0; drillIdx = 0; drillHold = 0; drillBand.visible = drillRing.visible = drillGate.visible = false; }
   function drillShow() {
     const S = drillSteps[drillIdx];
     drillBand.visible = drillRing.visible = drillGate.visible = false;
     if (!S) return;
+    if (S.here && S.x === undefined) { S.x = p.pos.x; S.z = p.pos.z; S.gy = Math.max(0, solidAt(S.x, S.z)); }   // 지금 자리에서
+    if (S.k === 'slide' && S.yaw0 === undefined && S.x !== undefined) S.yaw0 = p.yaw;
+    if (S.k === 'up') { tutCard(); return; }
     if (S.k === 'slide' && S.x === undefined) {   // 지금 자리 · 기수 기준 오른쪽으로 dist m
       S.x = p.pos.x - Math.cos(p.yaw) * S.dist; S.z = p.pos.z + Math.sin(p.yaw) * S.dist;
       S.gy = Math.max(0, solidAt(S.x, S.z)); S.yaw0 = p.yaw;
@@ -6149,9 +6251,11 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       drillGate.position.set(S.x, S.y, S.z); drillGate.scale.setScalar(S.r);
       const fx = prv ? prv.x : padPos.x, fz = prv ? prv.z : padPos.z;
       drillGate.lookAt(S.x + (S.x - fx), S.y, S.z + (S.z - fz)); drillGate.visible = true;
+      tutCard();
       return;
     }
     drillRing.position.set(S.x, S.gy + 0.4, S.z); drillRing.scale.set(S.r, S.r, S.r); drillRing.visible = true;
+    tutCard();
     if (S.k === 'hover' || S.k === 'slide') { drillBand.position.set(S.x, S.gy + (S.lo + S.hi) / 2, S.z); drillBand.scale.set(S.r, S.hi - S.lo, S.r); drillBand.visible = true; }
   }
   function drillNext() {
@@ -6160,11 +6264,13 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     if (drillIdx >= drillSteps.length) { drillShow(); landPh = 2; landFinT = 1.6; radio('훌륭하다. 헬기 면허 합격이다.', '교관', false, 'pass', 0); return; }
     drillShow();
     const S = drillSteps[drillIdx];
+    if (tutOn()) { flash('잘했어요! 👍', false, 1.1); return; }
     flash(`다음 과제 · ${S.msg}`, false, 2.4);
     if (S.k === 'hover' && p.ground) radio('좋아. 재출발한다. 다시 떠올라라.', '교관', false, 'restart' + drillIdx, 0);
   }
   function updateDrill(dt) {
     if (!drillOn) return;
+    if (tutOn()) { updateTut(dt); return; }
     const S = drillSteps[drillIdx];
     if (!S) return;
     if (S.k === 'hover' || S.k === 'slide') {   // 띠 안에 들면 초록, 벗어나면 파랑
@@ -6539,7 +6645,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       if (vtol()) { p.pos.copy(padPos); p.pos.y = AF.y + GEAR[craft]; p.ground = 'pad'; if (craft === 'ah64') models.ah64.userData.body.rotation.x = AH_TILT; else if (craft === 'v22') nac = nacT = 1; }
       else { afPos(-dir * (AF.L / 2 - 22), 0, p.pos); p.pos.y = AF.y + GEAR.a10; p.ground = 'rwy'; }
       p.yaw = Math.atan2(AF.ux * dir, AF.uz * dir);
-      hint(vtol() ? 'padTO' : 'rwyTO', vtol()
+      if (!(m.drill === 'tut')) hint(vtol() ? 'padTO' : 'rwyTO', vtol()
         ? kb('헬리패드에서 출발합니다 · <kbd>↑</kbd>를 누르면 떠오릅니다', '헬리패드에서 출발합니다 · 스틱을 당기면 떠오릅니다')
         : kb(`활주로에서 출발합니다 · 저절로 가속되고 <kbd>Shift</kbd>/<kbd>Space</kbd> 부스트로 더 빨리 · <b>${kmh(VR)} km/h</b>가 넘으면 <kbd>↑</kbd>로 기수를 들어 이륙`,
           `활주로에서 출발합니다 · 저절로 가속되고 <kbd>B</kbd> 부스트로 더 빨리 · <b>${kmh(VR)} km/h</b>가 넘으면 스틱을 당겨 이륙`), true);
@@ -6551,7 +6657,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     p.ground = null; p.preTO = false; p.takeoffT = vtol() ? 2 : 2.5;
     if (!vtol()) { p.pitch = 0.12; p.pos.y += 0.3; }
     flash(msg || '이륙!', false, 1);
-    radio('이륙 확인. 행운을 빈다.', '관제', false, 'takeoff', 30);
+    if (!tutOn()) radio('이륙 확인. 행운을 빈다.', '관제', false, 'takeoff', 30);
   }
   // 지상: 활주로 가속 · 착륙 후 제동 · 헬리패드
   function updateGround(dt, turn, climb, boosting) {
@@ -6564,8 +6670,8 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       }
       if (craft === 'md500') { const mu = models.md500.userData; mu.rotor.rotation.y += dt * (up ? 34 : 10); mu.tail.rotation.x += dt * 44; mu.body.rotation.x *= 1 - Math.min(1, dt * 6); }
       p.yaw += turn * 0.5 * dt;   // 땅 위에서도 제자리 선회는 천천히
-      if (up && (climb > 0.3 || boosting)) { liftOff(); if (!boosting && sp.heli) { setHover(true); flash(hovMsg(), false, 2); } }
-      else if (up && msgT <= 0.05) flash(kb('W 또는 C 를 누르면 이륙', '왼쪽 스틱을 올리거나 호버 버튼으로 이륙'), false, 0.6);
+      if (up && (climb > 0.3 || boosting)) { liftOff(); if (!boosting && sp.heli) { setHover(true); if (!tutOn()) flash(hovMsg(), false, 2); } }
+      else if (up && msgT <= 0.05 && !tutOn()) flash(kb('W 또는 C 를 누르면 이륙', '왼쪽 스틱을 올리거나 호버 버튼으로 이륙'), false, 0.6);
       p.speed = 0; p.vy = 0;
       qFromEuler(); bodyAxes();
       return;
@@ -8045,7 +8151,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     if (!m) return;
     if (m.free) { $('bStars').innerHTML = '<div class="mine">별 · 점수 · 시간 제한 없음 · 추락하면 그 자리 위에서 다시 출발합니다</div>'; return; }
     const par = parOf(m);
-    const goal = m.type === 'drill' ? `과제 ${m.nSteps}개를 차례로 (호버링 · 평행이동 · 착륙 · 재출발 · 헬리패드 귀환)` : m.type === 'rescue' ? (m.lz.sea ? `구명보트 ${m.lz.n}척에서 모두 끌어올린 뒤 헬리패드로 귀환` : m.lz.search ? `수색 구역 ${m.lz.n}곳에서 조난자를 찾아 태운 뒤 헬리패드로 귀환` : m.lz.evac ? `주민 ${m.lz.people}명을 모두 기지로 이송` : `구조 지점 ${m.lz.n}곳에 착륙해 태운 뒤 헬리패드로 귀환`) + ` · 총 ${m.lz.n * (m.lz.people || 3)}명 · V-22 정원 ${cabCapV()}명` + (m.fires ? ' · 불길이 구조 지점에 닿으면 실패' : '') : (m.land ? (spec().amphib ? '착수 구역에 내려앉기까지 · ' : '기지 착륙까지 · ') : '') + (m.type === 'rings' ? '링을 모두 통과' : m.type === 'fire' ? `불을 모두 끄기${m.fires.base ? ' (불길이 비행장에 닿으면 실패)' : m.fires.failAt ? ` (${m.fires.failAt}곳으로 번지면 실패)` : ''}` : m.waves ? `증원까지 모두 격파 (${m.waves.length + 1}단계)` : m.id === 'i8' ? '폭격 전에 격추' : m.air ? '적기 모두 격추' : '표적 모두 격파');
+    const goal = m.drill === 'tut' ? `연습 ${m.nSteps}단계를 차례로 (한 단계에 조작 하나씩)` : m.type === 'drill' ? `과제 ${m.nSteps}개를 차례로 (호버링 · 평행이동 · 착륙 · 재출발 · 헬리패드 귀환)` : m.type === 'rescue' ? (m.lz.sea ? `구명보트 ${m.lz.n}척에서 모두 끌어올린 뒤 헬리패드로 귀환` : m.lz.search ? `수색 구역 ${m.lz.n}곳에서 조난자를 찾아 태운 뒤 헬리패드로 귀환` : m.lz.evac ? `주민 ${m.lz.people}명을 모두 기지로 이송` : `구조 지점 ${m.lz.n}곳에 착륙해 태운 뒤 헬리패드로 귀환`) + ` · 총 ${m.lz.n * (m.lz.people || 3)}명 · V-22 정원 ${cabCapV()}명` + (m.fires ? ' · 불길이 구조 지점에 닿으면 실패' : '') : (m.land ? (spec().amphib ? '착수 구역에 내려앉기까지 · ' : '기지 착륙까지 · ') : '') + (m.type === 'rings' ? '링을 모두 통과' : m.type === 'fire' ? `불을 모두 끄기${m.fires.base ? ' (불길이 비행장에 닿으면 실패)' : m.fires.failAt ? ` (${m.fires.failAt}곳으로 번지면 실패)` : ''}` : m.waves ? `증원까지 모두 격파 (${m.waves.length + 1}단계)` : m.id === 'i8' ? '폭격 전에 격추' : m.air ? '적기 모두 격추' : '표적 모두 격파');
     const pr = progress[m.id];
     $('bStars').innerHTML =
       `<div><b>★</b>${goal}</div>` +
