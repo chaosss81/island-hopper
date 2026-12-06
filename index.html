@@ -3633,7 +3633,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   const todOf = m => m.free ? null : MISSION_TOD.sunset.includes(m.id) ? 'sunset' : MISSION_TOD.night.includes(m.id) ? 'night' : 'day';
   const TOD_NAME = { day: '낮', sunset: '석양', night: '야간' };
   const MISSIONS = [
-    { id: 'i1', ch: '비행 면허', map: 'island', type: 'rings', craft: 'trainer', waterStart: true, name: '면허 1 · 기초 비행', desc: '물 위에서 이륙해, 큰 링 6개를 따라 섬 위를 완만하게 돌며 납니다.', pts: () => ringPos.island.slice(0, 6), R: 20, loop: false },
+    { id: 'i1', ch: '비행 면허', map: 'island', type: 'rings', craft: 'trainer', waterStart: true, name: '면허 1 · 기초 비행', desc: '물 위에서 이륙해 곧게 날며 링 몇 개를 지난 뒤, 큰 링을 따라 섬 위를 완만하게 돌며 납니다.', pts: () => lic1Course(), startRun: true, R: 20, loop: false },
     { id: 'i3', ch: '비행 면허', map: 'island', type: 'rings', craft: 'trainer', land: true, name: '면허 2 · 섬 일주', desc: '링 12개로 섬을 한 바퀴 돈 뒤, 부표 구역에 물 위로 내려앉습니다. 통과하면 A-10이 열립니다.', pts: () => ringPos.island, R: 14, loop: true },
     // 헬기 면허 (MD 500 고정): 과제를 차례로 — 호버링 · 착륙 · 재출발 · 통과 지점. 처음부터 열림
     { id: 'hl1', ch: '헬기 면허', branch: 'heli', map: 'island', type: 'drill', craft: 'md500', name: '헬기 면허 1 · 이착륙과 호버링', desc: '헬리패드에서 떠올라 정해진 높이에서 호버링하고, 옆으로 평행이동한 뒤 활주로 끝에 내려앉았다가 다시 떠올라 헬리패드로 돌아옵니다.', drill: 'basic', nSteps: 6, t2: 170, t3: 110 },
@@ -3747,6 +3747,24 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   let diff = 'normal';
   try { const s = localStorage.getItem('islandHopperDiff'); if (DIFFS[s]) diff = s; } catch (_) {}
   const diffOn = () => mission && mission.type === 'attack' ? diff : 'normal';
+  // 면허 1 코스: 물 위 활주로 → 곧게 뻗은 접근 링 2개 → 섬 링(첫 두 링도 같은 직선) → 완만한 선회
+  // 출발 방향을 첫 섬 링이 바라보는 방향에 맞춰, 링을 정면으로 보며 들어가게 함
+  let courseStart = null, lic1Cache = null;
+  function lic1Course() {
+    if (lic1Cache) return lic1Cache;
+    const R = ringPos.island.slice(0, 6), r0 = R[0], r1 = R[1];
+    const a0 = Math.atan2(r1.x - r0.x, r1.z - r0.z);
+    const w = findWaterRun(r0.x, r0.z, r0.y, 700, 1300, false, a0, 20, 360);
+    courseStart = null;
+    if (!w) return R;
+    const D = Math.hypot(r0.x - w.x, r0.z - w.z), pts = [];
+    for (const [k, y] of [[0.62, 40], [0.32, 58]]) {   // 출발점과 첫 섬 링 사이 직선 위, 천천히 오르는 높이
+      const x = r0.x - w.ux * D * k, z = r0.z - w.uz * D * k;
+      pts.push(new V3(x, Math.max(y, groundAt(x, z) + 28), z));
+    }
+    courseStart = w;
+    return (lic1Cache = [...pts, ...R]);
+  }
   // 링 미션의 기준 시간: 경로 길이 ÷ 기체 기본 속도
   function ringPar(m) {
     const pts = m.pts();
@@ -6456,12 +6474,14 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   const hideGates = () => { gates.forEach(g => (g.visible = false)); buoys.visible = false; };
   // 물 위 활주 구간 찾기: 목표(tx, tz)에서 d만큼 떨어진 곳부터 목표 쪽으로 480 m가 모두 물.
   // back = 착수용: 구간 뒤쪽 진입로(활강각 3.7°) 아래 지형이 낮아야 함 / 아니면 이륙 후 목표까지 상승할 여유
-  function findWaterRun(tx, tz, ty, dMin, dMax, back) {
+  function findWaterRun(tx, tz, ty, dMin, dMax, back, aC, aW, run = 480) {   // aC · aW: 출발 방향을 aC ± aW° 안으로 제한 · run: 필요한 물길 길이
     let best = null;
     for (let d = dMin; d <= dMax; d += 100) for (let a = 0; a < 360; a += 5) {
-      const ar = a * Math.PI / 180, ux = Math.sin(ar), uz = Math.cos(ar), sx = tx - ux * d, sz = tz - uz * d;
+      const ar = a * Math.PI / 180;
+      if (aC !== undefined && Math.abs(Math.atan2(Math.sin(ar - aC), Math.cos(ar - aC))) > aW * Math.PI / 180) continue;
+      const ux = Math.sin(ar), uz = Math.cos(ar), sx = tx - ux * d, sz = tz - uz * d;
       let ok = true;
-      for (let s = -40; s <= 480 && ok; s += 20) for (const o of [-20, 0, 20]) if (!waterAt(sx + ux * s + uz * o, sz + uz * s - ux * o)) { ok = false; break; }
+      for (let s = -40; s <= run && ok; s += 20) for (const o of [-20, 0, 20]) if (!waterAt(sx + ux * s + uz * o, sz + uz * s - ux * o)) { ok = false; break; }
       if (!ok) continue;
       let pen = 0;
       if (back) for (let q = 100; q <= 1200; q += 100) pen += Math.max(0, groundAt(sx - ux * q, sz - uz * q) - (q * 0.065 + 6 - 15));
@@ -6477,7 +6497,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     const m = mission;
     if (!m) return;
     if (m.waterStart && spec().amphib) {
-      const r = m.type === 'fire' ? fires[0] : rings[0].position, w = findWaterRun(r.x, r.z, r.y, 600, 1400, false);
+      const r = m.type === 'fire' ? fires[0] : rings[0].position, w = m.startRun && courseStart ? courseStart : findWaterRun(r.x, r.z, r.y, 600, 1400, false);
       if (!w) return;
       p.pos.set(w.x, FLOAT_H, w.z); p.yaw = w.yaw; p.water = true;
       hint('waterTO', kb('물 위에서 출발합니다 · <kbd>Shift</kbd>/<kbd>Space</kbd> 부스트로 가속하고, 속도가 붙으면 <kbd>↑</kbd>로 기수를 들어 이륙하세요',
