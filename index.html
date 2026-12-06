@@ -139,6 +139,8 @@
   .bStars { display: grid; gap: 4px; margin: -6px 0 18px; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.07); font-size: 14px; text-align: left; }
   .bStars b { color: var(--accent); letter-spacing: .04em; display: inline-block; min-width: 3.4em; }
   .bStars .mine { opacity: .75; font-size: 13px; }
+  .mark.far { width: 9px; height: 9px; margin: -6px 0 0 -6px; opacity: .8; border-style: dashed; }   /* 안개 너머 먼 표적: 작게 + 거리 */
+  .mark.far::after { content: attr(data-d); position: absolute; left: 50%; top: 50%; transform-origin: 0 0; transform: rotate(-45deg) translate(-50%, 9px); font: 700 11px var(--font); color: #ff8a80; white-space: nowrap; text-shadow: 0 1px 3px rgba(0,0,0,.85); }
   .mark.sam { width: 20px; height: 20px; margin: -12px 0 0 -12px; border: 3px solid #ff3b30; border-radius: 50%; box-shadow: 0 0 8px rgba(255,59,48,.8); }
   .mark.sam::after { content: attr(data-l) " " attr(data-d); position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 3px; font: 700 11px var(--font); color: #ff6b5f; white-space: nowrap; text-shadow: 0 1px 3px rgba(0,0,0,.8); }
   .mark.sam.hot { background: rgba(255,59,48,.45); }
@@ -7962,7 +7964,11 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         hudV.set(t.x, t.y + 3, t.z).project(camera);
         show = hudV.z < 1 && Math.abs(hudV.x) < 1.05 && Math.abs(hudV.y) < 1.05;
         if (show) el.style.transform = `translate(${(hudV.x + 1) / 2 * innerWidth}px, ${(1 - hudV.y) / 2 * innerHeight}px) rotate(45deg)`;
-        if (el.className !== cls) el.className = cls;
+        // 안개 때문에 기체가 잘 안 보이는 거리면 작은 점선 표식 + 거리(km)
+        const dist = Math.hypot(t.x - p.pos.x, t.y - p.pos.y, t.z - p.pos.z), far = dist > scene.fog.far * 0.5;
+        if (far) { const dk = (dist / 1000).toFixed(1) + 'km'; if (el.dataset.d !== dk) el.dataset.d = dk; }
+        const want = far ? cls + ' far' : cls;
+        if (el.className !== want) el.className = want;
       }
       el.hidden = !show;
     });
