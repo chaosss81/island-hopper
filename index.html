@@ -6466,7 +6466,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     let bd = Infinity;
     for (let a = 0; a < 6.28; a += 0.26) for (let d = 100; d <= 2400 && d < bd; d += 100) {
       const x = p.pos.x + Math.sin(a) * d, z = p.pos.z + Math.cos(a) * d;
-      if ((mapId === 'endless' ? heightE(x, z) : height(x, z)) < -1.5) { bd = d; waterCache = (waterCache || new V3()).set(x, 0, z); break; }
+      if ((mapId === 'endless' ? heightE(x, z) : mapId === 'metro' ? metH(x, z) : height(x, z)) < -1.5) { bd = d; waterCache = (waterCache || new V3()).set(x, 0, z); break; }
     }
     return waterCache;
   }
@@ -8840,7 +8840,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     });
     $('a10Sub').textContent = a10Open() ? '묵직하고 선회가 좋음' : '🔒 비행 면허 2 통과 시';
     $('clSub').textContent = a10Open() ? '물을 퍼 담아 산불 진화 · 비무장' : '🔒 비행 면허 2 통과 시';
-    $('gSub').textContent = m.free ? '무한 비행 전용 · 몸을 기울여 조종' : '무한 비행에서만 탈 수 있음';
+    $('gSub').textContent = m.free ? '자유비행 전용 · 몸을 기울여 조종' : '자유비행에서만 탈 수 있음';
     $('vSub').textContent = ahOpen() ? '틸트로터 · 수직 이착륙 · 비무장' : !a10Open() ? '🔒 비행 면허 2 통과 시' : `🔒 별 ${AH_NEED}개 (지금 ${Math.min(totalStars(), AH_NEED)}개)`;
     $('ahSub').textContent = ahOpen() ? '제자리 선회 · 호버링' : !a10Open() ? '🔒 비행 면허 2 통과 시' : `🔒 별 ${AH_NEED}개 (지금 ${Math.min(totalStars(), AH_NEED)}개)`;
     $('bDiff').hidden = m.type !== 'attack';
@@ -8851,7 +8851,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     if (m.free && m.map !== 'metro') pickFoes(foesPref, false);
     $('bTodNote').textContent = m.free ? '' : `${TOD_NAME[todOf(m)]} · 미션마다 정해져 있음`;
     applyTime(m.free ? todPref : todOf(m), false);
-    $('bCraftNote').textContent = m.map === 'metro' ? '도시 탐험 · 경비행기 고정' : m.craft === 'trainer' ? '면허 시험 · 경비행기 고정' : m.craft === 'ah64' ? '아파치 고정' : m.craft === 'cl415' ? '산불 진화 · 소방 수상기 고정' : m.craft === 'md500' ? '헬기 면허 · MD 500 고정' : m.craft === 'v22' ? '구조 수송 · V-22 고정' : m.type === 'attack' ? '전투 미션 · A-10 또는 아파치' : '';
+    $('bCraftNote').textContent = m.craft === 'trainer' ? '면허 시험 · 경비행기 고정' : m.craft === 'ah64' ? '아파치 고정' : m.craft === 'cl415' ? '산불 진화 · 소방 수상기 고정' : m.craft === 'md500' ? '헬기 면허 · MD 500 고정' : m.craft === 'v22' ? '구조 수송 · V-22 고정' : m.type === 'attack' ? '전투 미션 · A-10 또는 아파치' : '';
     $('bMsl').hidden = m.type !== 'attack';
     if (m.type === 'attack') pickMissile(mslFor(m));
     $('bMslNote').textContent = mslNote();
@@ -8908,7 +8908,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     if (on && (craft === 'trainer' || craft === 'cl415' || craft === 'v22' || craft === 'glider' || craft === 'md500')) { selectCraft('a10'); renderBriefStars(); }
   }
   document.querySelectorAll('.opt[data-foes]').forEach(b => b.addEventListener('click', () => pickFoes(b.dataset.foes === '1')));
-  document.querySelectorAll('.opt[data-plane="trainer"], .opt[data-plane="cl415"], .opt[data-plane="v22"], .opt[data-plane="glider"], .opt[data-plane="md500"]').forEach(b => b.addEventListener('click', () => { if (foesPref && briefM && briefM.free) pickFoes(false); }));
+  document.querySelectorAll('.opt[data-plane="trainer"], .opt[data-plane="cl415"], .opt[data-plane="v22"], .opt[data-plane="glider"], .opt[data-plane="md500"]').forEach(b => b.addEventListener('click', () => { if (foesPref && briefM && briefM.free && briefM.map !== 'metro') pickFoes(false); }));
   $('bBack').addEventListener('click', () => {
     $('brief').hidden = true;
     if (briefM && briefM.free) openFreeMaps(briefM.id === 'metro' ? 'metroBtn' : 'endlessBtn'); else openMissions();
@@ -8916,8 +8916,8 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   const ENDLESS = { id: 'endless', name: '무한 비행', map: 'endless', type: 'free', free: true,
     desc: '끝없이 이어지는 섬과 바다 위를 자유롭게 납니다. 어느 쪽으로 날아가도 앞쪽에 새 지형이 계속 만들어집니다.' };
   $('endlessBtn').addEventListener('click', () => openBrief(ENDLESS));
-  const METRO = { id: 'metro', name: '강변 도시', map: 'metro', type: 'free', free: true, craft: 'trainer',
-    desc: '강이 도시 한가운데를 굽이쳐 흐르고, 양쪽 강변에 빌딩숲이 펼쳐집니다. 다리 6개 · 460 m 랜드마크 타워 · 가운데가 뚫린 관문 빌딩 · 스타디움 · 옥상 헬리패드를 경비행기로 둘러보세요. 구역 끝에 닿으면 자동으로 되돌아갑니다.' };
+  const METRO = { id: 'metro', name: '강변 도시', map: 'metro', type: 'free', free: true,
+    desc: '강이 도시 한가운데를 굽이쳐 흐르고, 양쪽 강변에 빌딩숲이 펼쳐집니다. 다리 6개 · 460 m 랜드마크 타워 · 가운데가 뚫린 관문 빌딩 · 스타디움 · 옥상 헬리패드를 경비행기로 둘러보세요. 해금된 기체는 모두 탈 수 있고, 구역 끝에 닿으면 자동으로 되돌아갑니다.' };
   $('metroBtn').addEventListener('click', () => openBrief(METRO));
 
   // ---------- 미션 화면 ----------
