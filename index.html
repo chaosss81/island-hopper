@@ -3653,7 +3653,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     { id: 'hl2', ch: '헬기 면허', branch: 'heli', map: 'island', type: 'drill', craft: 'md500', name: '헬기 면허 2 · 산악 착륙과 저공 호버링', desc: '통과 지점을 따라 낮게 날아 언덕 위 착륙장에 내리고, 재출발해 바다 위에 낮게 떠 있다가 헬리패드로 돌아옵니다.', drill: 'mount', nSteps: 7, t2: 300, t3: 200 },
     // 산불 진화: 면허 2를 통과하면 따로 열리는 갈래 (branch). 소방 수상기 고정
     { id: 'f1', ch: '산불 진화', branch: 'fire', map: 'island', type: 'fire', craft: 'cl415', waterStart: true, name: '산불 1 · 첫 출동', desc: '섬 동쪽 숲 두 곳에 불이 났습니다. 바다를 달리며 물을 퍼 담고, 불 위로 낮게 지나며 쏟아부으세요.', fires: { n: 2, sector: 90 }, t2: 240, t3: 150 },
-    { id: 'f2', ch: '산불 진화', branch: 'fire', map: 'island', type: 'fire', craft: 'cl415', waterStart: true, name: '산불 2 · 번지는 불', desc: '남동쪽 숲 세 곳. 놔두면 불이 옆 숲으로 번집니다. 불이 8곳까지 늘어나면 실패.', fires: { n: 3, sector: 150, spread: 110, failAt: 8 }, t2: 400, t3: 270 },
+    { id: 'f2', ch: '산불 진화', branch: 'fire', map: 'island', type: 'fire', craft: 'cl415', waterStart: true, name: '산불 2 · 번지는 불', desc: '남동쪽 숲 세 곳. 놔두면 불이 옆 숲으로 번집니다. 불이 8곳까지 늘어나면 실패.', fires: { n: 3, sector: 150, spread: 110, failAt: 8, gentle: true }, t2: 400, t3: 270 },
     { id: 'f3', ch: '산불 진화', branch: 'fire', map: 'island', type: 'fire', craft: 'cl415', waterStart: true, land: true, name: '산불 3 · 해 질 녘 대형 산불', desc: '서쪽 숲 네 곳이 빠르게 번집니다. 불이 9곳까지 늘어나면 실패. 모두 끈 뒤 부표 구역에 내려앉으세요.', fires: { n: 4, sector: 255, spread: 90, failAt: 9 }, t2: 600, t3: 420 },
     { id: 'f4', ch: '산불 진화', branch: 'fire', map: 'island', type: 'fire', craft: 'cl415', waterStart: true, name: '산불 4 · 기지 방어선', desc: '기지 격납고와 관제탑에 불이 붙어 점점 타 들어가고, 비행장 바로 옆 숲 세 곳의 불도 건물 쪽으로 번져 옵니다. 숲 불이 건물에 닿으면 끈 건물에도 다시 불이 붙습니다. 건물이 다 타면 실패. 남은 건물 내구도만큼 점수를 더 받습니다.', fires: { n: 3, base: [180, 330], sep: 160, sector: 270, spread: 85, bld: true }, t2: 480, t3: 300 },
     { id: 'f5', ch: '산불 진화', branch: 'fire', map: 'island', type: 'fire', craft: 'cl415', waterStart: true, name: '산불 5 · 연기 속 진화', desc: '거센 불 네 곳이 짙은 연기를 뿜어, 불 가까이 낮게 들어가면 앞이 거의 보이지 않습니다. 불빛과 화살표, 고도계를 믿으세요. 9곳까지 번지면 실패.', fires: { n: 4, sector: 20, spread: 100, failAt: 9, smoke: 1 }, t2: 560, t3: 380 },
@@ -5434,6 +5434,10 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   const fires = [];
   let fireClock = 0, fireDoneT = 0, fireCand = null, waterCache = null, waterT = 0;
   // 불 놓을 자리 후보: 짙은 숲, 해발 12~160 m, 바다(물)까지 250~800 m (100 m 격자, 처음 한 번만 계산)
+  // 경사: 50 m 거리 높이차의 최댓값 ÷ 50 · 주변 기복: 300 m 안 가장 높은 곳과의 높이차 (gentle 미션은 낮게 접근하기 쉬운 완만한 곳을 고름)
+  const slopeAt = (x, z) => { const h = groundAt(x, z); let m = 0; for (let a = 0; a < 6.28; a += 0.785) m = Math.max(m, Math.abs(groundAt(x + Math.sin(a) * 50, z + Math.cos(a) * 50) - h) / 50); return m; };
+  const reliefAt = (x, z) => { const h = groundAt(x, z); let m = 0; for (let a = 0; a < 6.28; a += 0.39) for (const d of [100, 200, 300]) m = Math.max(m, groundAt(x + Math.sin(a) * d, z + Math.cos(a) * d) - h); return m; };
+  const roughAt = (x, z) => slopeAt(x, z) + reliefAt(x, z) / 150;
   function fireCandidates() {
     if (fireCand) return fireCand;
     const W = (x, z) => waterAt(x, z) && groundAt(x, z) < 0.5;
@@ -5525,12 +5529,14 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     if (m.fires.line && lineSetup(m.fires)) { fireLive = fires.length; fireDoneT = 0; lineLeft = m.fires.line.limit; return; }
     const F = m.fires, sa = F.sector * Math.PI / 180, sep = F.sep || 240;
     const angD = c => Math.abs(Math.atan2(Math.sin(c.a - sa), Math.cos(c.a - sa)));
-    const list = (F.base ? baseFireCandidates(F.base) : fireCandidates()).slice().sort((a, b) => angD(a) - angD(b));
+    let list = (F.base ? baseFireCandidates(F.base) : fireCandidates()).slice();
+    if (F.gentle) { list.forEach(c => { if (c.rough === undefined) c.rough = roughAt(c.x, c.z); }); list = list.filter(c => angD(c) < 1.4).sort((a, b) => (a.rough + angD(a) * 0.5) - (b.rough + angD(b) * 0.5)); }
+    else list.sort((a, b) => angD(a) - angD(b));
     burnBase = Math.min(140, 50 + 14 * F.n + (F.base ? 15 : 0)); fireN0 = F.n;
     for (const c of list) {
       if (fires.length >= F.n) break;
       if (fires.some(f => Math.hypot(f.x - c.x, f.z - c.z) < sep)) continue;
-      addFire(c.x + rnd(40), c.z + rnd(40), 1);
+      if (F.gentle) addFire(c.x, c.z, 1); else addFire(c.x + rnd(40), c.z + rnd(40), 1);
     }
     if (F.base) fires.forEach((f, i) => { f.chain = i; f.gen = 0; f.spreadBase = F.spread; });
     if (F.bld) for (const B of AFB) {   // 건물 불: 번지지 않고, 탄 숲 자국도 없음. 타는 동안 내구도가 줄어듦
@@ -5595,7 +5601,9 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       }
       return;
     }
-    for (let k = 0; k < 14; k++) {
+    const gentle = mission.fires.gentle && !tw;
+    let pickG = null;   // gentle: 갈 수 있는 곳 중 가장 완만한 곳으로 번짐
+    for (let k = 0; k < (gentle ? 24 : 14); k++) {
       let a = Math.random() * Math.PI * 2, d = 80 + Math.random() * 70;
       if (tw) {   // 목표 쪽 ±50° 안으로 (숲이 아니어도 풀밭을 타고 번짐)
         const td = Math.hypot(tw.x - f.x, tw.z - f.z);
@@ -5605,7 +5613,8 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       const x = f.x + Math.sin(a) * d, z = f.z + Math.cos(a) * d;
       if (groundAt(x, z) < (tw ? 3 : 8) || (!tw && forestVal(x, z) < 0.35)) continue;
       if (fires.some(q => !q.out && Math.hypot(q.x - x, q.z - z) < (tw ? 40 : 60))) continue;
-      const nf = addFire(x, z, tw ? 0.85 : 0.55);
+      if (gentle) { const r = roughAt(x, z); if (!pickG || r < pickG.r) pickG = { x, z, r }; if (k < 23) continue; }
+      const nf = gentle ? addFire(pickG.x, pickG.z, 0.55) : addFire(x, z, tw ? 0.85 : 0.55);
       // 기지 방어선 · 산불 대피: 불길의 앞머리만 계속 번짐 (앞머리를 끄면 그 뒤의 불이 다시 앞머리가 됨)
       if (nf && tw) { nf.lz = f.lz; nf.chain = f.chain; nf.gen = f.gen + 1; nf.spreadBase = f.spreadBase; nf.spreadT = f.spreadBase * (0.9 + Math.random() * 0.2); f.spreadT = Infinity; }
       if (nf) {
@@ -5614,6 +5623,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       }
       return;
     }
+    if (pickG) { const nf = addFire(pickG.x, pickG.z, 0.55); if (nf) { flash('🔥 불이 옆 숲으로 번졌습니다!', true, 1.6); radio(pick(['불길이 번진다! 서둘러라.', '바람을 타고 불이 옮겨붙었다!']), '산림청', true, 'spread', 15); } }
   }
   function outFire(f) {
     f.out = true; f.steamT = 8;
