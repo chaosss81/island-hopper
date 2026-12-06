@@ -2035,6 +2035,11 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     skyMat.uniforms.hor.value.set(T.hor);
     skyMat.uniforms.mid.value.set(T.mid); skyMat.uniforms.sglow.value.set(T.skyGlow);
     scene.fog.color.set(T.hor); scene.fog.near = T.fogNear; scene.fog.far = T.fogFar;
+    if (mapId === 'metro') {
+      const hz = new THREE.Color(T.hor).lerp(new THREE.Color(MET_HAZE[id]), id === 'night' ? 0.55 : 0.45);
+      scene.fog.color.copy(hz); scene.fog.near = T.fogNear * 0.5;
+      skyMat.uniforms.hor.value.copy(hz);
+    }
     hemi.color.set(T.hemiSky); hemi.groundColor.set(T.hemiGround); hemi.intensity = T.hemiI;
     sun.color.set(T.sun); sun.intensity = T.sunI;
     paintEnv(T);
@@ -2045,7 +2050,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     puffU.tint.value.set(T.hemiSky).multiplyScalar(Math.min(1, T.hemiI + T.sunI * 0.5));   // 연기 밝기를 시간대 빛에 맞춤
     const cu = clouds.mat.uniforms;
     cu.colTop.value.set(T.cloudTop); cu.colBot.value.set(T.cloudBot); cu.opacity.value = T.cloudO;
-    cu.fogColor.value.set(T.hor); cu.fogNear.value = T.fogNear; cu.fogFar.value = T.fogFar;
+    cu.fogColor.value.copy(scene.fog.color); cu.fogNear.value = scene.fog.near; cu.fogFar.value = T.fogFar;
     // 숲 빌보드는 조명을 받지 않으므로 위를 향한 면이 받는 빛(하늘 + 햇빛)을 직접 넣어 줌
     treeU.light.value.set(T.hemiSky).multiplyScalar(T.hemiI).add(new THREE.Color(T.sun).multiplyScalar(T.sunI * 0.75));
     treeU.fogColor.value.set(T.hor); treeU.fogNear.value = T.fogNear; treeU.fogFar.value = T.fogFar;
@@ -2451,6 +2456,9 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   // ---------- 강변 도시 (자유 탐험 맵): 남북으로 굽이치는 넓은 강 + 양쪽 빌딩숲, 바깥은 산 ----------
   // s = 강가에서 잰 거리 (음수 = 물 쪽). 단면: 강바닥 -9 m → 호안 → 둔치 공원 1.6 m (0~60) → 제방 비탈 → 강변도로 · 시가지 6 m (78~)
   const MET_RIVER = { deep: new THREE.Color(0x1c3c3e), shallow: new THREE.Color(0x4a7468) };
+  const MET_HAZE = { day: 0xc2cad2, sunset: 0xd8937a, night: 0x3e3a4a };   // 도시 연무 색 (밤은 빛 공해로 지평선이 밝음)
+  const metCarT = { value: 0 };                                             // 시가지 차량 시간 (GPU에서 위치 계산)
+  const metV2 = new THREE.Vector2();
   const MET = { out: 3000, land: 6, pitch: 110, street: 30, setback: 5, R: 2700, ext: 5200 };
   const metRc = z => 260 * Math.sin(z / 1300 + 0.6) + 120 * Math.sin(z / 530 + 2);        // 강 중심선 x
   const metRd = z => 0.2 * Math.cos(z / 1300 + 0.6) + 0.22642 * Math.cos(z / 530 + 2);    // 그 기울기 dx/dz
@@ -2512,6 +2520,17 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       for (const p2 of N.pts) { p2.visible = k > 0.01; p2.material.opacity = k; }
       if (N.ads) for (const m of N.ads) m.emissiveIntensity = 0.25 + 0.8 * k;
       for (const l of N.lit) l.visible = k > 0.3;
+    }
+    metCarT.value = (performance.now() / 1000) % 20000;
+    if (N.refl) {
+      const on = k > 0.01, fn = scene.fog.near, ff = scene.fog.far;
+      N.refl.mesh.visible = on; N.trf.pts.visible = on;
+      if (on) {
+        const ru = N.refl.u, lu = N.trf.u;
+        ru.uT.value = metCarT.value; ru.uK.value = k; ru.uFogN.value = fn; ru.uFogF.value = ff;
+        lu.uK.value = k; lu.uFogN.value = fn; lu.uFogF.value = ff;
+        lu.uScale.value = renderer.getDrawingBufferSize(metV2).y * 0.5;
+      }
     }
     dt = Math.min(dt, 0.1);
     const { cars, carM, clP, clG, boats } = T;
@@ -3210,6 +3229,146 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       boats.push({ g: g2, dir, off: -dir * (28 + (n % 4) * 14), z: -3600 + n * 760, v: kind === 2 ? 11 : kind === 0 ? 6 : 4, ph: n });
     }
     MET.traffic = { cars, carM, clP, clG, boats };
+    // 11) 밤 강물에 비친 불빛: 강가 · 다리 가로등과 강변 빌딩 불빛을 물 위 줄무늬로 (카메라 쪽으로 길게 늘어지고 일렁임)
+    {
+      const rP = [], rC = [], rL = [], rS = [];
+      let rq = 11; const rr = () => hash(rq++, 919);
+      const add = (x, z, r, g, b, len) => { rP.push(x, 0.4, z); rC.push(r, g, b); rL.push(len); rS.push(rr() * 10); };
+      const bankX = (z, sd, sv) => metRc(z) + sd * (metHw(z) + sv) * kOf(z);
+      for (let n = 0; n < lampP.length; n += 3) {
+        const x = lampP[n], y = lampP[n + 1], z = lampP[n + 2], sv = metS(x, z);
+        if (sv > 106 || Math.abs(z) > 3600) continue;
+        const r = lampC[n] * 1.0, g = lampC[n + 1] * 1.0, b = lampC[n + 2] * 1.0;
+        if (sv < -3) add(x, z, r, g, b, 12 + y * 1.4);                                          // 다리 위 불빛: 바로 아래 물
+        else add(bankX(z, Math.sign(x - metRc(z)), -5 - rr() * 5), z, r * 0.8, g * 0.8, b * 0.8, 10 + y * 1.8);   // 강가 불빛: 물가
+      }
+      const WC = [[1, 0.83, 0.54], [1, 0.83, 0.54], [1, 0.83, 0.54], [0.8, 0.9, 1], [0.95, 0.3, 0.3], [0.3, 0.75, 1]];
+      for (let z = -2700; z <= 2700; z += 15) for (const sd of [-1, 1]) {                      // 강변 빌딩 창 불빛 (길고 은은하게)
+        if (rr() > 0.55) continue;
+        const c = WC[Math.floor(rr() * WC.length)], k = 0.35 + rr() * 0.25;
+        add(bankX(z, sd, -9 - rr() * 8), z, c[0] * k, c[1] * k, c[2] * k, 40 + rr() * 55);
+      }
+      const pg = new THREE.PlaneGeometry(1, 1, 1, 8), ig = new THREE.InstancedBufferGeometry();
+      ig.index = pg.index; ig.setAttribute('position', pg.attributes.position); ig.setAttribute('uv', pg.attributes.uv);
+      ig.setAttribute('aPos', new THREE.InstancedBufferAttribute(new Float32Array(rP), 3));
+      ig.setAttribute('aCol', new THREE.InstancedBufferAttribute(new Float32Array(rC), 3));
+      ig.setAttribute('aLen', new THREE.InstancedBufferAttribute(new Float32Array(rL), 1));
+      ig.setAttribute('aSeed', new THREE.InstancedBufferAttribute(new Float32Array(rS), 1));
+      ig.instanceCount = rL.length;
+      const ru = { uT: { value: 0 }, uK: { value: 0 }, uFogN: { value: 100 }, uFogF: { value: 1400 } };
+      const rm = new THREE.ShaderMaterial({
+        uniforms: ru, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,   // 물 위에 눕힌 면이라 앞뒤 모두
+        vertexShader: `#include <common>
+          #include <logdepthbuf_pars_vertex>
+          attribute vec3 aPos, aCol; attribute float aLen, aSeed;
+          varying vec3 vC; varying vec2 vUv; varying float vD, vS;
+          void main() {
+            vec3 d = aPos - cameraPosition; d.y = 0.0;
+            float dist = max(length(d), 1.0);
+            vec3 f = d / dist, r = vec3(f.z, 0.0, -f.x);
+            float len = aLen * (0.7 + dist / 500.0), wid = 1.6 + dist / 260.0;   // 멀수록(비스듬할수록) 길고 굵게
+            vec3 p = aPos + r * position.x * wid + f * (position.y - 0.35) * len;   // 대부분 광원에서 카메라 쪽으로
+            vUv = uv; vC = aCol; vD = dist; vS = aSeed;
+            gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+            #include <logdepthbuf_vertex>
+          }`,
+        fragmentShader: `#include <logdepthbuf_pars_fragment>
+          uniform float uT, uK, uFogN, uFogF;
+          varying vec3 vC; varying vec2 vUv; varying float vD, vS;
+          void main() {
+            #include <logdepthbuf_fragment>
+            float across = 1.0 - abs(vUv.x * 2.0 - 1.0);
+            float along = smoothstep(0.0, 0.6, vUv.y) * (1.0 - smoothstep(0.8, 1.0, vUv.y));
+            float rip = 0.4 + 0.6 * sin(vUv.y * 46.0 - uT * 2.2 + vS * 7.0) * sin(vUv.y * 17.0 + uT * 1.3 + vS);
+            float a = across * across * along * max(rip, 0.0) * uK * (1.0 - smoothstep(uFogN, uFogF, vD));
+            gl_FragColor = vec4(vC * a, 1.0);
+          }`,
+      });
+      const rmesh = new THREE.Mesh(ig, rm); rmesh.frustumCulled = false; rmesh.visible = false; rmesh.renderOrder = 2;
+      metroGroup.add(rmesh); night.refl = { mesh: rmesh, u: ru };
+    }
+    // 12) 시가지 도로 차량: 격자 도로마다 양방향 (우측 통행). 위치는 GPU에서 시간으로 계산해 CPU 갱신이 없음
+    {
+      const segs = [];
+      const okAt = (x, z) => Math.hypot(x, z) < MET.R - 30 && metS(x, z) > 114 && ((x - MET_ST.x) / 112) ** 2 + ((z - MET_ST.z) / 142) ** 2 > 1;
+      const scan = (horiz, c) => {
+        let st = null;
+        for (let t = -MET.R; t <= MET.R + 10; t += 10) {
+          const ok = t <= MET.R && okAt(horiz ? t : c, horiz ? c : t);
+          if (ok && st === null) st = t;
+          if (!ok && st !== null) { if (t - 10 - st > 160) segs.push({ horiz, c, a: st, b: t - 10 }); st = null; }
+        }
+      };
+      for (let k = -R; k <= R; k++) { scan(true, k * PT); scan(false, k * PT); }
+      const A = { st: [], dr: [], ln: [], sp: [], of: [], la: [] };
+      let rq = 5; const rr = () => hash(rq++, 2323);
+      for (const sg of segs) for (const dir of [1, -1]) {
+        const len = sg.b - sg.a, n = Math.floor(len / 100 + rr());
+        for (let q = 0; q < n; q++) {
+          const s0 = dir > 0 ? sg.a : sg.b;
+          A.st.push(sg.horiz ? s0 : sg.c, sg.horiz ? sg.c : s0); A.dr.push(sg.horiz ? dir : 0, sg.horiz ? 0 : dir);
+          A.ln.push(len); A.sp.push(8 + rr() * 7); A.of.push(rr() * len); A.la.push(-(3.2 + (rr() < 0.5 ? 0 : 3.6)));
+        }
+      }
+      const nC = A.ln.length;
+      const setA = (g, rep2) => {
+        const ex = (arr, w) => { if (rep2 === 1) return new Float32Array(arr); const o = new Float32Array(arr.length * 2); for (let k = 0; k < arr.length / w; k++) for (let e = 0; e < 2; e++) for (let c = 0; c < w; c++) o[(k * 2 + e) * w + c] = arr[k * w + c]; return o; };
+        const B = rep2 === 1 ? THREE.InstancedBufferAttribute : THREE.BufferAttribute;
+        g.setAttribute('aSt', new B(ex(A.st, 2), 2)); g.setAttribute('aDr', new B(ex(A.dr, 2), 2));
+        g.setAttribute('aLn', new B(ex(A.ln, 1), 1)); g.setAttribute('aSp', new B(ex(A.sp, 1), 1));
+        g.setAttribute('aOf', new B(ex(A.of, 1), 1)); g.setAttribute('aLa', new B(ex(A.la, 1), 1));
+      };
+      // 차체: 상자 인스턴스 (인스턴스 행렬은 단위 행렬, 위치 · 방향은 셰이더에서)
+      const bg = new THREE.BoxGeometry(2, 1.5, 4.4); bg.translate(0, 0.75, 0); setA(bg, 1);
+      const cm = new THREE.MeshLambertMaterial({ color: 0xffffff });
+      cm.onBeforeCompile = sh => {
+        sh.uniforms.uTime = metCarT;
+        sh.vertexShader = 'uniform float uTime;\nattribute vec2 aSt, aDr;\nattribute float aLn, aSp, aOf, aLa;\n' + sh.vertexShader
+          .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+            vec3 cDir = vec3(aDr.x, 0.0, aDr.y), cRgt = vec3(cDir.z, 0.0, -cDir.x);
+            objectNormal = cRgt * objectNormal.x + vec3(0.0, objectNormal.y, 0.0) + cDir * objectNormal.z;`)
+          .replace('#include <begin_vertex>', `#include <begin_vertex>
+            float cU = mod(aOf + uTime * aSp, aLn);
+            transformed = cRgt * transformed.x + vec3(0.0, transformed.y, 0.0) + cDir * transformed.z + vec3(aSt.x, ${(L + 0.05).toFixed(2)}, aSt.y) + cDir * cU + cRgt * aLa;`);
+      };
+      const cim = new THREE.InstancedMesh(bg, cm, Math.max(1, nC));
+      const I4 = new THREE.Matrix4(), CP = [0xe8e8e8, 0x202224, 0x9a9ea4, 0xb83a2c, 0x2c4a8a, 0xd8c8a0, 0x3a5a3a, 0xf0f0f0, 0xc8c8c8, 0x404448];
+      for (let k = 0; k < nC; k++) { cim.setMatrixAt(k, I4); cim.setColorAt(k, cc.set(CP[Math.floor(rr() * CP.length)])); }
+      cim.count = nC; cim.frustumCulled = false; metroGroup.add(cim);
+      // 전조등 · 미등: 차 한 대에 점 두 개 (앞 흰빛 · 뒤 빨간빛), 밤에만
+      const lg = new THREE.BufferGeometry(); setA(lg, 2);
+      const fr = new Float32Array(nC * 2); for (let k = 0; k < nC; k++) { fr[k * 2] = 1; fr[k * 2 + 1] = -1; }
+      lg.setAttribute('aFr', new THREE.BufferAttribute(fr, 1)); lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(nC * 6), 3));
+      const lu = { uTime: metCarT, uScale: { value: 400 }, uK: { value: 0 }, uFogN: { value: 100 }, uFogF: { value: 1400 } };
+      const lm = new THREE.ShaderMaterial({
+        uniforms: lu, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        vertexShader: `#include <common>
+          #include <logdepthbuf_pars_vertex>
+          uniform float uTime, uScale; attribute vec2 aSt, aDr; attribute float aLn, aSp, aOf, aLa, aFr;
+          varying vec3 vC; varying float vD;
+          void main() {
+            vec3 d = vec3(aDr.x, 0.0, aDr.y), r = vec3(d.z, 0.0, -d.x);
+            float u = mod(aOf + uTime * aSp, aLn);
+            vec3 p = vec3(aSt.x, ${(L + 0.8).toFixed(2)}, aSt.y) + d * (u + aFr * 2.3) + r * aLa;
+            vec4 mv = viewMatrix * vec4(p, 1.0);
+            gl_Position = projectionMatrix * mv;
+            vD = -mv.z; gl_PointSize = max(2.2, 5.5 * uScale / max(vD, 1.0));
+            vC = aFr > 0.0 ? vec3(1.0, 0.95, 0.8) : vec3(1.0, 0.16, 0.1);
+            #include <logdepthbuf_vertex>
+          }`,
+        fragmentShader: `#include <logdepthbuf_pars_fragment>
+          uniform float uK, uFogN, uFogF; varying vec3 vC; varying float vD;
+          void main() {
+            #include <logdepthbuf_fragment>
+            float q = max(0.0, 1.0 - length(gl_PointCoord - 0.5) * 2.0);   // 부드러운 원 (가운데 밝게)
+            float a = (q * q + 0.6 * step(0.7, q)) * uK * (1.0 - smoothstep(uFogN, uFogF, vD));
+            gl_FragColor = vec4(vC * a, 1.0);
+          }`,
+      });
+      const lpts = new THREE.Points(lg, lm); lpts.frustumCulled = false; lpts.visible = false; metroGroup.add(lpts);
+      night.trf = { pts: lpts, u: lu };
+      MET.cityCars = nC; MET.reflN = night.refl.mesh.geometry.instanceCount;
+    }
     metroGroup.userData.count = { boxes: boxes.length, cyls: cyls.length, trees: trees.length, verts: nx * nz };
 
     // 3) 강 수심 지도 (물 셰이더용, 7 km 사방)
