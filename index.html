@@ -509,6 +509,7 @@
     <div class="btns">
       <button class="primary" id="nextBtn" hidden>다음 미션</button>
       <button class="ghost" id="againBtn">다시 도전</button>
+      <button class="ghost" id="resHangar">🛠 격납고</button>
       <button class="ghost" id="listBtn">미션 목록</button>
     </div>
   </div>
@@ -8220,9 +8221,11 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   }));
   $('hangarBtn').addEventListener('click', () => openHangar('menu'));
   $('mHangar').addEventListener('click', () => openHangar('missions'));
+  $('resHangar').addEventListener('click', () => { $('result').hidden = true; openHangar('result'); });   // 결과 화면에서 바로 강화 → 돌아오면 결과 화면
   $('hBack').addEventListener('click', () => {
     $('hangar').hidden = true;
-    if (hangarFrom === 'missions') openMissions();
+    if (hangarFrom === 'result') { $('result').hidden = false; state = 'paused'; $('againBtn').focus(); }
+    else if (hangarFrom === 'missions') openMissions();
     else { $('menu').hidden = false; $('hangarBtn').focus(); }
   });
   // 쓴 별이 가진 별보다 많으면(예전 저장값 변환 등) 높은 단계부터 되돌림
