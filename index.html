@@ -380,6 +380,7 @@
     <p>섬과 도시 위를 나는 아케이드 비행. 비행 면허를 따고 전투 미션에 도전하세요.</p>
     <button class="primary big" id="playBtn">플레이 <span class="starPill">★ <span id="menuStars">0</span> / <span class="starMax">0</span></span></button>
     <button class="ghost big" id="endlessBtn">무한 비행 <small style="font-size:14px;opacity:.75;font-weight:600">끝없이 이어지는 섬</small></button>
+    <button class="ghost big" id="metroBtn">강변 도시 <small style="font-size:14px;opacity:.75;font-weight:600">큰 강과 빌딩숲 탐험</small></button>
     <button class="ghost big" id="hangarBtn">격납고 <small style="font-size:14px;opacity:.75;font-weight:600">기체 강화 · 도색</small></button>
     <div class="btns">
       <button class="ghost" id="achBtn">업적 <small id="achMenuCount" style="opacity:.75"></small></button>
@@ -630,8 +631,8 @@ const startGame = () => {
   }
   // 맵별 지면 높이: groundAt = 바닥(카메라 · 표시용), solidAt = 부딪히는 높이(도시는 빌딩 옥상 포함)
   let mapId = 'island';
-  const groundAt = (x, z) => mapId === 'city' ? 0 : Math.max(mapId === 'endless' ? heightE(x, z) : height(x, z), 0);
-  const solidAt = (x, z) => mapId === 'city' ? cityTop(x, z) : groundAt(x, z);
+  const groundAt = (x, z) => mapId === 'city' ? 0 : Math.max(mapId === 'endless' ? heightE(x, z) : mapId === 'metro' ? metH(x, z) : height(x, z), 0);
+  const solidAt = (x, z) => mapId === 'city' ? cityTop(x, z) : mapId === 'metro' ? metTop(x, z) : groundAt(x, z);
 
   // ---------- renderer / scene ----------
   // 로그 깊이 버퍼: 먼 거리에서도 깊이 정밀도가 고르게 유지돼, 멀리 있는 낮은 땅이 수면에 묻히지 않음
@@ -695,7 +696,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       const s = (x * W.dx + z * W.dz) * W.k - WTR.t * W.w + W.ph, c = Math.cos(s) * W.a * W.k;
       h += Math.sin(s) * W.a; gx += c * W.dx; gz += c * W.dz;
     }
-    const raw = mapId === 'endless' ? heightE(x, z) : TER.hAt(x, z);
+    const raw = mapId === 'endless' ? heightE(x, z) : mapId === 'metro' ? metH(x, z) : TER.hAt(x, z);
     const f = smooth(0.4, 5, -raw);   // 얕은 물에서는 잦아듦
     out[0] = h * f; out[1] = gx * f; out[2] = gz * f;
     return out;
@@ -2015,6 +2016,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     paintEnv(T);
     { const u = waterMat.uniforms;
       u.deepCol.value.set(T.deep); u.shallowCol.value.set(T.shallow); u.foamCol.value.set(T.foam);
+      if (mapId === 'metro') { u.deepCol.value.lerp(MET_RIVER.deep, 0.55); u.shallowCol.value.lerp(MET_RIVER.shallow, 0.7); }   // 강물: 바다보다 탁한 녹회색
       u.skyTop.value.set(T.top); u.skyHor.value.set(T.hor); u.specCol.value.set(T.spec); u.specI.value = T.specI; u.glowI.value = T.glowI; }
     puffU.tint.value.set(T.hemiSky).multiplyScalar(Math.min(1, T.hemiI + T.sunI * 0.5));   // 연기 밝기를 시간대 빛에 맞춤
     const cu = clouds.mat.uniforms;
@@ -2194,13 +2196,39 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     uWinNight: { value: new THREE.Color(0x000000) },
     uLit: { value: 0 },
   };
-  const tanksCity = [];
-  (() => {
-    // 바닥: 도로 · 차선 · 횡단보도 · 인도를 그린 한 블록짜리 텍스처를 반복
+  const winShader = shader => {
+      Object.assign(shader.uniforms, winU);
+      shader.vertexShader = 'varying vec3 vWPos;\nvarying vec3 vWNormal;\n' + shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+        vec4 cwp = vec4(transformed, 1.0);
+        vec3 cwn = objectNormal;
+        #ifdef USE_INSTANCING
+          cwp = instanceMatrix * cwp;
+          cwn = mat3(instanceMatrix) * cwn;
+        #endif
+        vWPos = (modelMatrix * cwp).xyz;
+        vWNormal = normalize(mat3(modelMatrix) * cwn);`);
+      shader.fragmentShader = 'uniform vec3 uWinDay;\nuniform vec3 uWinNight;\nuniform float uLit;\nvarying vec3 vWPos;\nvarying vec3 vWNormal;\n' +
+        shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float wall = step(abs(vWNormal.y), 0.5);
+        float above = step(3.0, vWPos.y);
+        float hc = dot(vWPos.xz, vec2(abs(vWNormal.z), abs(vWNormal.x)));
+        vec2 cell = vec2(hc / 4.0, vWPos.y / 3.6);
+        vec2 fc = fract(cell);
+        float win = wall * above * step(0.2, fc.x) * step(fc.x, 0.8) * step(0.28, fc.y) * step(fc.y, 0.82);
+        float rnd = fract(sin(dot(floor(cell) + floor(vWPos.xz / 50.0) * 13.0, vec2(12.9898, 78.233))) * 43758.5453);
+        float near = 1.0 - smoothstep(250.0, 650.0, distance(cameraPosition, vWPos));
+        float avg = 0.32 * wall * above;
+        float wmix = mix(avg, win, near);
+        float lit = mix(uLit * avg, win * step(1.0 - uLit, rnd), near);
+        diffuseColor.rgb = mix(diffuseColor.rgb * mix(0.8, 1.0, wall), uWinDay, wmix * 0.8);
+        totalEmissiveRadiance += uWinNight * lit;`);
+    };
+  // 도로 · 차선 · 횡단보도 · 인도를 그린 한 블록짜리 텍스처 (반복해서 깔면 격자 도로가 됨. 텍스처 가장자리 = 도로 중심)
+  function streetTex(pitch, street) {
     const S = 512, cv = document.createElement('canvas'); cv.width = cv.height = S;
     const g = cv.getContext('2d');
-    const px = m => m / CITY.pitch * S;
-    const hs = px(CITY.street / 2), sw = px(4);
+    const px = m => m / pitch * S;
+    const hs = px(street / 2), sw = px(4);
     g.fillStyle = '#3c3e44'; g.fillRect(0, 0, S, S);
     g.fillStyle = '#8d8f93'; g.fillRect(hs, hs, S - 2 * hs, S - 2 * hs);
     g.fillStyle = '#6e7075'; g.fillRect(hs + sw, hs + sw, S - 2 * (hs + sw), S - 2 * (hs + sw));
@@ -2215,8 +2243,14 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     }
     const tex = new THREE.CanvasTexture(cv);
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(80, 80);
     tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    return tex;
+  }
+  const tanksCity = [];
+  (() => {
+    // 바닥: 도로 텍스처를 블록 수만큼 반복
+    const tex = streetTex(CITY.pitch, CITY.street);
+    tex.repeat.set(80, 80);
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(CITY.pitch * 80, CITY.pitch * 80),
       new THREE.MeshLambertMaterial({ map: tex }));
     ground.rotation.x = -Math.PI / 2;
@@ -2267,33 +2301,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     geo.translate(0, 0.5, 0);
     const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
     // 창문: 텍스처 없이 셰이더가 벽면 위치로 직접 그림. 멀리서는 평균 색으로 바꿔 모아레(반짝임)를 막음
-    mat.onBeforeCompile = shader => {
-      Object.assign(shader.uniforms, winU);
-      shader.vertexShader = 'varying vec3 vWPos;\nvarying vec3 vWNormal;\n' + shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
-        vec4 cwp = vec4(transformed, 1.0);
-        vec3 cwn = objectNormal;
-        #ifdef USE_INSTANCING
-          cwp = instanceMatrix * cwp;
-          cwn = mat3(instanceMatrix) * cwn;
-        #endif
-        vWPos = (modelMatrix * cwp).xyz;
-        vWNormal = normalize(mat3(modelMatrix) * cwn);`);
-      shader.fragmentShader = 'uniform vec3 uWinDay;\nuniform vec3 uWinNight;\nuniform float uLit;\nvarying vec3 vWPos;\nvarying vec3 vWNormal;\n' +
-        shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        float wall = step(abs(vWNormal.y), 0.5);
-        float above = step(3.0, vWPos.y);
-        float hc = dot(vWPos.xz, vec2(abs(vWNormal.z), abs(vWNormal.x)));
-        vec2 cell = vec2(hc / 4.0, vWPos.y / 3.6);
-        vec2 fc = fract(cell);
-        float win = wall * above * step(0.2, fc.x) * step(fc.x, 0.8) * step(0.28, fc.y) * step(fc.y, 0.82);
-        float rnd = fract(sin(dot(floor(cell) + floor(vWPos.xz / 50.0) * 13.0, vec2(12.9898, 78.233))) * 43758.5453);
-        float near = 1.0 - smoothstep(250.0, 650.0, distance(cameraPosition, vWPos));
-        float avg = 0.32 * wall * above;
-        float wmix = mix(avg, win, near);
-        float lit = mix(uLit * avg, win * step(1.0 - uLit, rnd), near);
-        diffuseColor.rgb = mix(diffuseColor.rgb * mix(0.8, 1.0, wall), uWinDay, wmix * 0.8);
-        totalEmissiveRadiance += uWinNight * lit;`);
-    };
+    mat.onBeforeCompile = winShader;
     const bm = new THREE.InstancedMesh(geo, mat, boxes.length);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new V3(), c = new THREE.Color();
     boxes.forEach((b, k) => {
@@ -2347,6 +2355,217 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     for (let i = ringN; i < MAX_RINGS; i++) rings[i].visible = false;
   }
   function placeRings(id) { setRingCourse(ringPos[id] || ringPos.island, RING_R, true); }
+
+  // ---------- 강변 도시 (자유 탐험 맵): 남북으로 굽이치는 넓은 강 + 양쪽 빌딩숲, 바깥은 산 ----------
+  // s = 강가에서 잰 거리 (음수 = 물 쪽). 단면: 강바닥 -9 m → 호안 → 둔치 공원 1.6 m (0~60) → 제방 비탈 → 강변도로 · 시가지 6 m (78~)
+  const MET_RIVER = { deep: new THREE.Color(0x1c3c3e), shallow: new THREE.Color(0x4a7468) };
+  const MET = { out: 3000, land: 6, pitch: 110, street: 30, setback: 5, R: 2700, ext: 5200 };
+  const metRc = z => 260 * Math.sin(z / 1300 + 0.6) + 120 * Math.sin(z / 530 + 2);        // 강 중심선 x
+  const metRd = z => 0.2 * Math.cos(z / 1300 + 0.6) + 0.22642 * Math.cos(z / 530 + 2);    // 그 기울기 dx/dz
+  const metHw = z => 270 + 50 * Math.sin(z / 900 + 1);                                    // 강폭의 절반 (440~640 m)
+  const metS = (x, z) => Math.abs(x - metRc(z)) / Math.sqrt(1 + metRd(z) ** 2) - metHw(z);
+  const metRiverH = s => s < -45 ? -9 : s < 0 ? -9 + 10.3 * smooth(-45, 0, s) : s < 60 ? 1.3 + 0.3 * smooth(0, 8, s) : 1.6 + 4.4 * smooth(60, 78, s);
+  function metHill(x, z) {   // 도시를 둘러싼 산 (반지름 2.85 km부터)
+    const k = smooth(2850, 3900, Math.hypot(x, z));
+    return k > 0 ? k * (30 + 380 * Math.max(0, fbm(x / 1100 + 5, z / 1100 + 11) - 0.3)) : 0;
+  }
+  function metH(x, z) {
+    const s = metS(x, z);
+    return s > 80 ? 6 + metHill(x, z) * smooth(80, 500, s) : metRiverH(s);
+  }
+  // 도심 두 곳 (강 서쪽 · 동쪽)
+  const MET_CBD = [{ x: metRc(-700) - metHw(-700) - 720, z: -700, h: 330, r: 560 }, { x: metRc(900) + metHw(900) + 660, z: 900, h: 300, r: 500 }];
+  const metLots = new Map();   // "i,j" 블록 → 빌딩 바닥(사각형 또는 원)과 옥상 높이 (충돌용)
+  function metTop(x, z) {
+    let t = Math.max(metH(x, z), 0);
+    const list = metLots.get(Math.floor(x / MET.pitch) + ',' + Math.floor(z / MET.pitch));
+    if (list) for (const b of list) if (b.top > t && (b.r ? Math.hypot(x - b.x, z - b.z) <= b.r : x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1)) t = b.top;
+    return t;
+  }
+  const metroGroup = new THREE.Group();
+  metroGroup.visible = false;
+  scene.add(metroGroup);
+  let metBuilt = false;
+  // 처음 고를 때 한 번만 만듦 (다른 맵만 하는 사람은 비용 없음)
+  function metBuild() {
+    if (metBuilt) return;
+    metBuilt = true;
+    // 1) 지면: 강 근처(|x| < 950)는 10 m, 나머지는 50 m 격자 (강가 곡선이 매끄럽게)
+    const E = MET.ext, xs = [], zs = [];
+    for (let x = -E; x < -950; x += 50) xs.push(x);
+    for (let x = -950; x < 950; x += 10) xs.push(x);
+    for (let x = 950; x <= E; x += 50) xs.push(x);
+    for (let z = -E; z < -3500; z += 100) zs.push(z);
+    for (let z = -3500; z < 3500; z += 25) zs.push(z);
+    for (let z = 3500; z <= E; z += 100) zs.push(z);
+    const nx = xs.length, nz = zs.length, pos = new Float32Array(nx * nz * 3), uv = new Float32Array(nx * nz * 2);
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      const k = j * nx + i, x = xs[i], z = zs[j];
+      pos[k * 3] = x; pos[k * 3 + 1] = metH(x, z); pos[k * 3 + 2] = z;
+      uv[k * 2] = x / MET.pitch; uv[k * 2 + 1] = z / MET.pitch;
+    }
+    const idx = new Uint32Array((nx - 1) * (nz - 1) * 6);
+    let q = 0;
+    for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
+      const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1;
+      idx[q++] = a; idx[q++] = c; idx[q++] = b; idx[q++] = b; idx[q++] = c; idx[q++] = d;
+    }
+    const gg = new THREE.BufferGeometry();
+    gg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    gg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    gg.setIndex(new THREE.BufferAttribute(idx, 1));
+    gg.computeVertexNormals();
+    const gm = new THREE.MeshLambertMaterial({ map: streetTex(MET.pitch, MET.street) });
+    // 구역 색: 시가지(도로 텍스처) → 강변도로 → 제방 풀 → 둔치 공원(자전거길 · 산책로) → 호안, 외곽은 들판 · 산 숲
+    gm.onBeforeCompile = sh => {
+      sh.vertexShader = 'varying vec3 vMW;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  vMW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = 'varying vec3 vMW;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        float zz = vMW.z;
+        float rc = 260.0 * sin(zz / 1300.0 + 0.6) + 120.0 * sin(zz / 530.0 + 2.0);
+        float rd = 0.2 * cos(zz / 1300.0 + 0.6) + 0.22642 * cos(zz / 530.0 + 2.0);
+        float s = abs(vMW.x - rc) / sqrt(1.0 + rd * rd) - (270.0 + 50.0 * sin(zz / 900.0 + 1.0));
+        float n1 = fract(sin(dot(floor(vMW.xz / 3.0), vec2(12.9898, 78.233))) * 43758.5453);
+        vec3 grass = mix(vec3(0.32, 0.47, 0.22), vec3(0.35, 0.5, 0.24), n1);
+        vec3 col = diffuseColor.rgb;
+        vec3 road = vec3(0.23, 0.24, 0.26);
+        road = mix(road, vec3(0.86, 0.84, 0.76), step(abs(s - 92.0), 0.22) * step(0.45, fract(zz / 15.0)));   // 가운데 점선
+        road = mix(road, vec3(0.8), step(abs(s - 81.6), 0.18) + step(abs(s - 102.4), 0.18));                   // 가장자리 실선
+        col = mix(road, col, smoothstep(103.5, 104.5, s));
+        col = mix(grass * 0.82, col, smoothstep(79.4, 80.4, s));
+        vec3 park = grass;
+        park = mix(park, vec3(0.6, 0.34, 0.28), step(abs(s - 22.0), 1.5));    // 자전거길
+        park = mix(park, vec3(0.74, 0.71, 0.64), step(abs(s - 42.0), 2.2));   // 산책로
+        col = mix(park, col, smoothstep(59.0, 61.0, s));
+        col = mix(vec3(0.55, 0.53, 0.49), col, smoothstep(-0.6, 0.6, s));     // 호안 (콘크리트)
+        col = mix(col, grass, smoothstep(2650.0, 2850.0, length(vMW.xz)) * step(80.0, s));
+        col = mix(col, mix(vec3(0.17, 0.3, 0.13), vec3(0.21, 0.34, 0.16), n1), smoothstep(9.0, 30.0, vMW.y));
+        diffuseColor.rgb = col;`);
+    };
+    const ground = new THREE.Mesh(gg, gm);
+    ground.receiveShadow = true;
+    ground.frustumCulled = false;
+    metroGroup.add(ground);
+
+    // 2) 빌딩: 강 양쪽 격자 블록. 도심 두 곳에 가까울수록 높고, 강변엔 고층 띠, 외곽은 낮게
+    const boxes = [], cyls = [], trees = [];
+    const pal = [0x9aa0a6, 0xb7b0a2, 0x7e8a96, 0xa38d7a, 0x8c9399, 0xc4c0b8, 0x6f7f8f, 0x9b7f6a, 0xd2cbbd];
+    const glass = [0x5f7c98, 0x6d8ca8, 0x506579, 0x7894a6, 0x46596b, 0x8a9aa6];
+    const PT = MET.pitch, inner = PT - MET.street, R = Math.ceil(MET.R / PT), L = MET.land;
+    for (let i = -R; i < R; i++) for (let j = -R; j < R; j++) {
+      const cx = (i + 0.5) * PT, cz = (j + 0.5) * PT, r = Math.hypot(cx, cz);
+      if (r > MET.R) continue;
+      const x0b = i * PT, z0b = j * PT;
+      const sm = Math.min(metS(x0b, z0b), metS(x0b + PT, z0b), metS(x0b, z0b + PT), metS(x0b + PT, z0b + PT), metS(cx, cz));
+      const rnd = k => hash(i * 31 + k + 911, j * 17 - k * 7 + 433);
+      const bx0 = x0b + MET.street / 2, bz0 = z0b + MET.street / 2;
+      if (sm < 112) {   // 강변도로에 걸친 블록: 빌딩 없이, 도로 바깥쪽 부분만 잔디 · 나무 (16 m 칸 단위)
+        const G = 5, cw = inner / G;
+        for (let a = 0; a < G; a++) for (let b = 0; b < G; b++) {
+          const gx = bx0 + a * cw, gz = bz0 + b * cw;
+          if (Math.min(metS(gx, gz), metS(gx + cw, gz), metS(gx, gz + cw), metS(gx + cw, gz + cw)) < 107) continue;
+          boxes.push({ x: gx + cw / 2, z: gz + cw / 2, w: cw + 0.02, d: cw + 0.02, y: L, h: 0.3, color: 0x5d8f4a });
+          if (rnd(200 + a * 5 + b) < 0.55) trees.push([gx + cw * (0.25 + 0.5 * rnd(300 + a * 5 + b)), L, gz + cw * (0.25 + 0.5 * rnd(400 + a * 5 + b)), 0.7 + rnd(500 + a * 5 + b) * 0.6]);
+        }
+        continue;
+      }
+      const list = [];
+      metLots.set(i + ',' + j, list);
+      let hmax = 22 + 40 * rnd(90) + 60 * Math.exp(-(((sm - 230) / 150) ** 2));
+      let dC = 1e9;
+      for (const C of MET_CBD) { const d = Math.hypot(cx - C.x, cz - C.z); dC = Math.min(dC, d); hmax += C.h * Math.exp(-((d / C.r) ** 2)); }
+      hmax = Math.min(380, hmax * (1 - 0.6 * smooth(1500, 2700, r)));
+      if (rnd(1) < 0.05 + 0.1 * smooth(1700, 2700, r) && dC > 350) {   // 공원
+        boxes.push({ x: cx, z: cz, w: inner - 2, d: inner - 2, y: L, h: 0.4, color: 0x5d8f4a });
+        for (let t = 0; t < 9; t++) trees.push([bx0 + 8 + rnd(10 + t) * (inner - 16), L, bz0 + 8 + rnd(20 + t) * (inner - 16), 0.7 + rnd(30 + t) * 0.6]);
+        continue;
+      }
+      const lots = hmax > 200 && rnd(2) < 0.55 ? [[0, 0, 1, 1]]
+        : rnd(2) < 0.3 ? [[0, 0, 1, 1]]
+        : rnd(3) < 0.55 ? (rnd(4) < 0.5 ? [[0, 0, 0.5, 1], [0.5, 0, 0.5, 1]] : [[0, 0, 1, 0.5], [0, 0.5, 1, 0.5]])
+        : [[0, 0, 0.5, 0.5], [0.5, 0, 0.5, 0.5], [0, 0.5, 0.5, 0.5], [0.5, 0.5, 0.5, 0.5]];
+      lots.forEach(([u, v, su, sv], n) => {
+        const x0 = bx0 + u * inner + (u === 0 ? MET.setback : 2.5), x1 = bx0 + (u + su) * inner - (u + su === 1 ? MET.setback : 2.5);
+        const z0 = bz0 + v * inner + (v === 0 ? MET.setback : 2.5), z1 = bz0 + (v + sv) * inner - (v + sv === 1 ? MET.setback : 2.5);
+        const w = x1 - x0, d = z1 - z0, mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+        let h = hmax * (0.3 + 0.7 * rnd(10 + n));
+        if (rnd(30 + n) < 0.22) h *= 0.4;
+        h = Math.max(h, 9);
+        const tall = h > 110, color = (tall ? glass : pal)[Math.floor(rnd(40 + n) * (tall ? glass.length : pal.length))];
+        const kind = rnd(50 + n);
+        if (h > 140 && kind < 0.28) {                                   // 원통형 타워 + 옥상 원반
+          const rr = Math.min(w, d) / 2 * 0.92;
+          cyls.push({ x: mx, z: mz, r: rr, y: L, h, color });
+          cyls.push({ x: mx, z: mz, r: rr * 0.7, y: L + h, h: h * 0.06, color });
+          list.push({ r: rr, x: mx, z: mz, top: L + h }, { r: rr * 0.7, x: mx, z: mz, top: L + h * 1.06 });
+        } else if (h > 120 && kind < 0.7) {                             // 계단식 (아래가 넓고 위로 갈수록 좁아짐)
+          const tiers = [[1, 0.55], [0.78, 0.85], [0.55, 1]];
+          let y0 = 0;
+          for (const [f, top] of tiers) {
+            const tw = w * f, td = d * f;
+            boxes.push({ x: mx, z: mz, w: tw, d: td, y: L + y0, h: h * top - y0, color });
+            list.push({ x0: mx - tw / 2, x1: mx + tw / 2, z0: mz - td / 2, z1: mz + td / 2, top: L + h * top });
+            y0 = h * top;
+          }
+          if (rnd(60 + n) < 0.6) { boxes.push({ x: mx, z: mz, w: 1.2, d: 1.2, y: L + h, h: h * 0.18, color: 0xb8bcc0 }); list.push({ x0: mx - 0.6, x1: mx + 0.6, z0: mz - 0.6, z1: mz + 0.6, top: L + h * 1.18 }); }   // 첨탑
+        } else {
+          boxes.push({ x: mx, z: mz, w, d, y: L, h, color });
+          list.push({ x0, x1, z0, z1, top: L + h });
+          if (tall) {                                                   // 높은 빌딩은 옥상에 좁은 층 하나 더
+            const cw = w * 0.6, cd = d * 0.6, ch = h * 0.1;
+            boxes.push({ x: mx, z: mz, w: cw, d: cd, y: L + h, h: ch, color });
+            list.push({ x0: mx - cw / 2, x1: mx + cw / 2, z0: mz - cd / 2, z1: mz + cd / 2, top: L + h + ch });
+          } else if (rnd(70 + n) < 0.5) {                               // 낮은 빌딩 옥상 설비
+            for (let e = 0; e < 2; e++) boxes.push({ x: mx + (rnd(80 + e + n) - 0.5) * w * 0.5, z: mz + (rnd(90 + e + n) - 0.5) * d * 0.5, w: 4 + rnd(100 + e) * 5, d: 4 + rnd(110 + e) * 5, y: L + h, h: 2 + rnd(120 + e) * 2.5, color: 0x8c8f92 });
+          }
+        }
+      });
+    }
+    // 둔치 공원의 강을 따라 늘어선 가로수 (양쪽 강가 두 줄)
+    for (let z = -E; z <= E; z += 21) for (const side of [-1, 1]) for (const ss of [52, 57]) {
+      if (hash(z | 0, side * 7 + ss) < 0.15) continue;
+      const zz = z + (hash(z | 0, ss) - 0.5) * 6, k = Math.sqrt(1 + metRd(zz) ** 2);
+      const x = metRc(zz) + side * (metHw(zz) + ss) * k;
+      trees.push([x, 1.6, zz, 0.8 + hash(ss, z | 0) * 0.5]);
+    }
+    const geo = new THREE.BoxGeometry(1, 1, 1); geo.translate(0, 0.5, 0);
+    const cgeo = new THREE.CylinderGeometry(1, 1, 1, 20); cgeo.translate(0, 0.5, 0);
+    const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    mat.onBeforeCompile = winShader;
+    const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), sc = new V3(), cc = new THREE.Color();
+    const inst = (g, list, isCyl) => {
+      const im = new THREE.InstancedMesh(g, mat, list.length);
+      list.forEach((b, k) => {
+        sc.set(isCyl ? b.r : b.w, b.h, isCyl ? b.r : b.d);
+        m4.compose(new V3(b.x, b.y, b.z), qq, sc);
+        im.setMatrixAt(k, m4);
+        im.setColorAt(k, cc.set(b.color).offsetHSL(0, 0, (hash(k, isCyl ? 555 : 777) - 0.5) * 0.08));
+      });
+      im.castShadow = true; im.receiveShadow = true;
+      im.frustumCulled = false;
+      metroGroup.add(im);
+    };
+    inst(geo, boxes, false);
+    inst(cgeo, cyls, true);
+    const tm = new THREE.InstancedMesh(new THREE.ConeGeometry(3, 9, 6), new THREE.MeshLambertMaterial({ color: 0x2f6b38 }), trees.length);
+    trees.forEach(([x, y, z, k], n) => { sc.set(k, k, k); m4.compose(new V3(x, y + 4.5 * k, z), qq, sc); tm.setMatrixAt(n, m4); });
+    tm.castShadow = true;
+    tm.frustumCulled = false;
+    metroGroup.add(tm);
+    metroGroup.userData.count = { boxes: boxes.length, cyls: cyls.length, trees: trees.length, verts: nx * nz };
+
+    // 3) 강 수심 지도 (물 셰이더용, 7 km 사방)
+    const N = 1024, HF = 3500, cl = 2 * HF / N, buf = new Uint8Array(N * N);
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const x = -HF + (i + 0.5) * cl, z = -HF + (j + 0.5) * cl, sv = metS(x, z);
+      const h = sv > 0 ? 1 : metRiverH(sv);
+      buf[j * N + i] = h >= 0 ? 0 : Math.min(255, -h / 20 * 255);
+    }
+    const t = new THREE.DataTexture(buf, N, N, THREE.LuminanceFormat);
+    t.unpackAlignment = 1; t.magFilter = t.minFilter = THREE.LinearFilter; t.generateMipmaps = false;
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true;
+    WTR.metroTex = t;
+    WTR.metroRect = new THREE.Vector4(-HF, -HF, 1 / (2 * HF), 0);
+  }
 
   // ---------- 호송대: 닫힌 경로를 따라 움직이는 전차 ----------
   const convQ = {};
@@ -4835,6 +5054,11 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   }
   // 무한 비행: 원점 위에서 북쪽(+z)으로. 앞쪽 1 km의 산보다 높게
   function spawnEndless() {
+    if (mapId === 'metro') {   // 강변 도시: 남쪽 강 위에서 강을 따라 북쪽으로
+      const z = -2500;
+      p.pos.set(metRc(z), 170, z); p.yaw = Math.atan2(metRd(z), 1);
+      return finishSpawn();
+    }
     p.pos.set(0, 0, 0);
     ewWarm(p.pos);
     let y = 220;
@@ -4889,7 +5113,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     snapCamera();
   }
   // 미션이면 미션 종류, 자유 비행이면 메뉴에서 고른 모드
-  const runMode = () => mission ? mission.type : mapId === 'endless' ? 'free' : mode;
+  const runMode = () => mission ? mission.type : mapId === 'endless' || mapId === 'metro' ? 'free' : mode;
   // 미션별 재출발 한도: 미션 성격 · 고난도 미션 · 난이도(전투)에 따라. 한도를 넘겨 추락하면 실패 (자유 비행은 무제한)
   const CRASH_BASE = { rings: 4, attack: 3, fire: 3, rescue: 3, drill: 3 };
   function crashLimit(m = mission) {
@@ -4907,7 +5131,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
       if (mission.type === 'rings') setRingCourse(mission.pts(), mission.R, mission.loop);
       else if (mission.type === 'fire' || mission.type === 'rescue' || mission.type === 'drill') tanks = [];
       else tanks = mission.tanks();
-    } else if (mapId === 'endless') {
+    } else if (mapId === 'endless' || mapId === 'metro') {
       foeReset();
       tanks = foesOn ? foeList : [];
     } else {
@@ -5266,10 +5490,10 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   const FLOAT_H = 2.08;                       // 물 위에 떠 있을 때 기체 중심 높이 (플로트가 반쯤 잠김)
   const TOUCH_H = 2.45;                       // 플로트 바닥이 수면에 닿는 높이
   const WATER = { maxSpd: 64, maxDive: 0.22, lift: 50 };   // 착수 허용 속도 · 강하각(sin) · 이륙 속도
-  const waterAt = (x, z) => mapId !== 'city' && (mapId === 'endless' ? heightE(x, z) : height(x, z)) < -0.3;
+  const waterAt = (x, z) => mapId !== 'city' && (mapId === 'endless' ? heightE(x, z) : mapId === 'metro' ? metH(x, z) : height(x, z)) < -0.3;
   // 숲 밀도 0..1 (헬기 착륙 판정): 섬 = 지형 만들 때 계산한 격자, 무한 = 같은 식을 그 자리에서
   function forestVal(x, z) {
-    if (mapId === 'city') return 0;
+    if (mapId === 'city' || mapId === 'metro') return 0;
     if (mapId !== 'endless') {
       const N = TER.N, f = TER.fv;
       let fx = (x + MAP_HALF) / TER.CELL, fz = (z + MAP_HALF) / TER.CELL;
@@ -5285,7 +5509,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   }
   // 반지름 R 안에 실제로 심긴 나무가 있는지: 나무 심는 규칙(격자 · 흔들림 · 밀도 추첨)을 그대로 다시 계산
   function treeNear(x, z, R) {
-    if (mapId === 'city') return false;
+    if (mapId === 'city' || mapId === 'metro') return false;
     const STEP = isMobile ? 9 : 6, end = mapId === 'endless', o = end ? 0 : -ISLE_R1;
     for (let gx = Math.floor((x - R - STEP - o) / STEP) * STEP + o; gx <= x + R + STEP; gx += STEP)
       for (let gz = Math.floor((z - R - STEP - o) / STEP) * STEP + o; gz <= z + R + STEP; gz += STEP) {
@@ -5299,7 +5523,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   }
   // 헬기가 내려앉을 수 있는 땅인지: 바다 · 숲 · 급경사(빌딩 모서리 포함)면 그 이유를 돌려줌
   function heliSpot(x, z) {
-    if (mapId !== 'city' && (mapId === 'endless' ? heightE(x, z) : height(x, z)) < 0.6) return 'water';   // 물가 얕은 곳 포함
+    if (mapId !== 'city' && (mapId === 'endless' ? heightE(x, z) : mapId === 'metro' ? metH(x, z) : height(x, z)) < 0.6) return 'water';   // 물가 얕은 곳 포함
     if (treeNear(x, z, 6)) return 'forest';
     const s = Math.hypot(solidAt(x + 4, z) - solidAt(x - 4, z), solidAt(x, z + 4) - solidAt(x, z - 4)) / 8;
     return s > 0.46 ? 'slope' : null;   // 약 25° 넘으면 넘어짐
@@ -6786,7 +7010,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
 
     const sp = spec();
     const d = Math.hypot(p.pos.x, p.pos.z);
-    const out = mapId !== 'endless' && d > (mapId === 'city' ? 1450 : MAP_OUT);   // 맵 밖으로 나가면 자동으로 되돌아옴
+    const out = mapId !== 'endless' && d > (mapId === 'city' ? 1450 : mapId === 'metro' ? MET.out : MAP_OUT);   // 맵 밖으로 나가면 자동으로 되돌아옴
     // 게이지를 다 쓰면 25%까지 다시 찰 때까지 잠김 (빈 게이지에서 켜졌다 꺼졌다 하며 화면이 떨리는 것 방지)
     if (p.energy <= 0.005) p.boostLock = true;
     else if (p.boostLock && p.energy >= 0.25) p.boostLock = false;
@@ -6943,7 +7167,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     }
 
     if (((((attackOn && !foesOn) || (fireOn && fireLive > 0)) && !landPh) || ((rescueOn || drillOn) && landPh !== 2)) && state === 'fly' && finishPending <= 0 && !p.preTO) courseT += dt;
-    if (state === 'fly' && mapId === 'endless' && !mission) { courseT += dt; travel += p.speed * dt; }
+    if (state === 'fly' && (mapId === 'endless' || mapId === 'metro') && !mission) { courseT += dt; travel += p.speed * dt; }
     if (courseOn && state === 'fly') {
       if (!p.preTO) courseT += dt;
       const r = rings[next];
@@ -8011,7 +8235,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     $('spd').textContent = Math.round(p.speed * 3.6);
     $('alt').textContent = Math.max(0, Math.round(p.pos.y));
     const bmb = atk && tanks[0] && tanks[0].bomber && (tanks[0].alive || tanks.length === 1) ? tanks[0] : null;
-    const freeRun = !mission && mapId === 'endless';
+    const freeRun = !mission && (mapId === 'endless' || mapId === 'metro');
     $('ringsLabel').textContent = drillOn ? '과제' : rescueOn ? '구조' : fireOn ? '남은 불' : freeRun ? (foesOn ? '거리 · 격파' : '비행 거리') : bmb ? '폭격까지' : atk && mission && mission.waves ? `웨이브 ${waveIdx + 1}/${waveTotal()}` : atk ? (tanks.every(t => t.air) ? '적기' : tanks.every(t => t.ship) ? '함선' : tanks.some(t => t.ship || t.air) ? '표적' : '전차') : '링';
     $('wpnWrap').hidden = !armed; $('wpnBtn').hidden = !armed && craft !== 'v22';
     if (craft === 'v22') $('wpnBtn').textContent = nacT > 0.5 ? '비행기' : '헬기';
@@ -8113,6 +8337,10 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     }
     if (dmod()) flash(`⚡ 오늘의 도전 · ${DAILY_MODS[dmod()].name}`, false, 2.2);
     else if (mission) flash(mission.name, false, 1.8);
+    else if (mapId === 'metro') {
+      flash('강변 도시 · 구역 끝에 닿으면 자동으로 되돌아갑니다', false, 2.4);
+      hint('metro', '🏙 강을 따라 날며 도시를 둘러보세요 · 넓은 강 위에는 <b>물 위로 내려앉을</b> 수도 있습니다', true);
+    }
     else if (mapId === 'endless') {
       flash(foesOn ? '무한 비행 · 적이 무작위로 나타납니다' : '무한 비행 · 날아가는 쪽으로 섬이 계속 이어집니다', false, 2.4);
       if (foesOn) hint('foes', kb('적이 무작위로 나타납니다 · <kbd>Q</kbd>/<kbd>E</kbd>로 미사일을 고르면 <b>표적에 맞춰 공대공 · 공대지가 자동</b>으로 바뀌고 <b>무제한</b>입니다',
@@ -8149,11 +8377,11 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     pickDiff(diff);
     // 시간대: 무한 비행만 선택, 미션은 정해진 시간대
     $('bTod').hidden = !m.free;
-    $('bFoes').hidden = !m.free;
-    if (m.free) pickFoes(foesPref, false);
+    $('bFoes').hidden = !m.free || m.map === 'metro';
+    if (m.free && m.map !== 'metro') pickFoes(foesPref, false);
     $('bTodNote').textContent = m.free ? '' : `${TOD_NAME[todOf(m)]} · 미션마다 정해져 있음`;
     applyTime(m.free ? todPref : todOf(m), false);
-    $('bCraftNote').textContent = m.craft === 'trainer' ? '면허 시험 · 경비행기 고정' : m.craft === 'ah64' ? '아파치 고정' : m.craft === 'cl415' ? '산불 진화 · 소방 수상기 고정' : m.craft === 'md500' ? '헬기 면허 · MD 500 고정' : m.craft === 'v22' ? '구조 수송 · V-22 고정' : m.type === 'attack' ? '전투 미션 · A-10 또는 아파치' : '';
+    $('bCraftNote').textContent = m.map === 'metro' ? '도시 탐험 · 경비행기 고정' : m.craft === 'trainer' ? '면허 시험 · 경비행기 고정' : m.craft === 'ah64' ? '아파치 고정' : m.craft === 'cl415' ? '산불 진화 · 소방 수상기 고정' : m.craft === 'md500' ? '헬기 면허 · MD 500 고정' : m.craft === 'v22' ? '구조 수송 · V-22 고정' : m.type === 'attack' ? '전투 미션 · A-10 또는 아파치' : '';
     $('bMsl').hidden = m.type !== 'attack';
     if (m.type === 'attack') pickMissile(mslFor(m));
     $('bMslNote').textContent = mslNote();
@@ -8218,6 +8446,9 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   const ENDLESS = { id: 'endless', name: '무한 비행', map: 'endless', type: 'free', free: true,
     desc: '끝없이 이어지는 섬과 바다 위를 자유롭게 납니다. 어느 쪽으로 날아가도 앞쪽에 새 지형이 계속 만들어집니다.' };
   $('endlessBtn').addEventListener('click', () => openBrief(ENDLESS));
+  const METRO = { id: 'metro', name: '강변 도시', map: 'metro', type: 'free', free: true, craft: 'trainer',
+    desc: '넓은 강이 도시 한가운데를 굽이쳐 흐르고, 양쪽 강변에 빌딩숲이 펼쳐집니다. 경비행기로 자유롭게 둘러보세요. 구역 끝에 닿으면 자동으로 되돌아갑니다.' };
+  $('metroBtn').addEventListener('click', () => openBrief(METRO));
 
   // ---------- 미션 화면 ----------
   // fresh = 미션 화면을 새로 열 때만 최근 미션으로 스크롤. 강화 · 도색 버튼으로 다시 그릴 땐 화면 위치와 포커스를 그대로 둠
@@ -8440,13 +8671,16 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     islandGroup.visible = id === 'island';
     cityGroup.visible = id === 'city';
     EW.group.visible = id === 'endless';
+    if (id === 'metro') metBuild();
+    metroGroup.visible = id === 'metro';
     waterMesh.visible = id !== 'city';
     if (id === 'endless') { ewWarm(p.pos); WTR.cx = WTR.cz = 1e9; WTR.job = null; waterMat.uniforms.depthTex.value = WTR.endTex; }
+    else if (id === 'metro') { waterMat.uniforms.depthTex.value = WTR.metroTex; waterMat.uniforms.depthRect.value.copy(WTR.metroRect); }
     else { waterMat.uniforms.depthTex.value = WTR.islandTex; waterMat.uniforms.depthRect.value.copy(WTR.islandRect); }
     WTR.wake.length = 0;
     placeRings(id);
     for (const t of [...tanksIsland, ...tanksCity]) { t.g.visible = false; t.smoke.forEach(s => (s.visible = false)); }
-    tanks = id === 'city' ? tanksCity : id === 'endless' ? [] : tanksIsland;
+    tanks = id === 'city' ? tanksCity : id === 'endless' || id === 'metro' ? [] : tanksIsland;
     resetTanks(false);
     courseOn = false; attackOn = false; paintRings();
     clearBullets();
