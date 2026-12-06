@@ -2198,7 +2198,7 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
   };
   const winShader = shader => {
       Object.assign(shader.uniforms, winU);
-      shader.vertexShader = 'varying vec3 vWPos;\nvarying vec3 vWNormal;\nvarying float vWDist;\n' + shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      shader.vertexShader = 'varying vec3 vWPos;\nvarying vec3 vWNormal;\nvarying float vWDist;\nvarying vec3 vWCyl;\n' + shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
         vec4 cwp = vec4(transformed, 1.0);
         vec3 cwn = objectNormal;
         #ifdef USE_INSTANCING
@@ -2207,12 +2207,19 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
         #endif
         vWPos = (modelMatrix * cwp).xyz;
         vWDist = length(mvPosition.xyz);   // 카메라까지 거리 (Lambert 재질엔 cameraPosition이 전달되지 않음)
+        #if defined(WIN_CYL) && defined(USE_INSTANCING)
+          vWCyl = vec3((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz, length(instanceMatrix[0].xyz));   // 원통 중심 · 반지름
+        #endif
         vWNormal = normalize(mat3(modelMatrix) * cwn);`);
-      shader.fragmentShader = 'uniform vec3 uWinDay;\nuniform vec3 uWinNight;\nuniform float uLit;\nvarying vec3 vWPos;\nvarying vec3 vWNormal;\nvarying float vWDist;\n' +
+      shader.fragmentShader = 'uniform vec3 uWinDay;\nuniform vec3 uWinNight;\nuniform float uLit;\nvarying vec3 vWPos;\nvarying vec3 vWNormal;\nvarying float vWDist;\nvarying vec3 vWCyl;\n' +
         shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float wall = step(abs(vWNormal.y), 0.5);
         float above = step(3.0, vWPos.y);
+        #ifdef WIN_CYL
+        float hc = atan(vWPos.z - vWCyl.y, vWPos.x - vWCyl.x) * vWCyl.z;
+        #else
         float hc = dot(vWPos.xz, vec2(abs(vWNormal.z), abs(vWNormal.x)));
+        #endif
         vec2 cell = vec2(hc / 4.0, vWPos.y / 3.6);
         vec2 fc = fract(cell);
         float win = wall * above * step(0.2, fc.x) * step(fc.x, 0.8) * step(0.28, fc.y) * step(fc.y, 0.82);
@@ -2620,8 +2627,10 @@ ${WAVES.map(W => `    s = dot(p, vec2(${W.dx.toFixed(3)}, ${W.dz.toFixed(3)})) *
     const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
     mat.onBeforeCompile = winShader;
     const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), sc = new V3(), cc = new THREE.Color();
+    const matC = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    matC.onBeforeCompile = winShader; matC.defines = { WIN_CYL: '' };
     const inst = (g, list, isCyl) => {
-      const im = new THREE.InstancedMesh(g, mat, list.length);
+      const im = new THREE.InstancedMesh(g, isCyl ? matC : mat, list.length);
       list.forEach((b, k) => {
         sc.set(isCyl ? b.r : b.w, b.h, isCyl ? b.r : b.d);
         m4.compose(new V3(b.x, b.y, b.z), qq, sc);
